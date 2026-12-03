@@ -59,7 +59,7 @@ class IosFilesActivity : ComponentActivity() {
     private var status by mutableStateOf("Connecting to the iOS device…")
     private var busy by mutableStateOf(false)
     private var query by mutableStateOf("")
-    private var sortBySize by mutableStateOf(false)
+    private var sortMode by mutableStateOf(0)
     private val selected = mutableStateListOf<String>()
     private var folderDialog by mutableStateOf(false)
     private var folderName by mutableStateOf("")
@@ -120,8 +120,16 @@ class IosFilesActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { uploadPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Upload") }
                             OutlinedButton(onClick = { folderName = ""; folderDialog = true }, enabled = !busy) { Text("New folder") }
-                            OutlinedButton(onClick = { sortBySize = !sortBySize }, enabled = !busy) {
-                                Text(if (sortBySize) "Sort: name" else "Sort: size")
+                            OutlinedButton(onClick = { sortMode = (sortMode + 1) % 3 }, enabled = !busy) {
+                                Text(when (sortMode) { 1 -> "Sort: size"; 2 -> "Sort: newest"; else -> "Sort: name" })
+                            }
+                        }
+                        if (entries.isNotEmpty()) {
+                            TextButton(onClick = {
+                                if (selected.size == entries.size) selected.clear()
+                                else { selected.clear(); selected.addAll(entries.map { it.name }) }
+                            }, enabled = !busy) {
+                                Text(if (selected.size == entries.size) "Clear selection" else "Select all")
                             }
                         }
                         if (selected.isNotEmpty()) {
@@ -155,8 +163,11 @@ class IosFilesActivity : ComponentActivity() {
                                 }
                             }
                             val visible = entries.filter { it.name.contains(query, ignoreCase = true) }
-                                .sortedWith(if (sortBySize) compareByDescending<RemoteEntry> { it.dir }.thenByDescending { it.size }
-                                    else compareByDescending<RemoteEntry> { it.dir }.thenBy { it.name.lowercase() })
+                                .sortedWith(when (sortMode) {
+                                    1 -> compareByDescending<RemoteEntry> { it.dir }.thenByDescending { it.size }
+                                    2 -> compareByDescending<RemoteEntry> { it.dir }.thenByDescending { it.mtime }
+                                    else -> compareByDescending<RemoteEntry> { it.dir }.thenBy { it.name.lowercase() }
+                                })
                             items(visible, key = { it.name }) { entry ->
                                 val marked = entry.name in selected
                                 Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {

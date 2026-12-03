@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,12 +62,12 @@ import kotlinx.coroutines.launch
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit) {
+internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit, onOpenFiles: () -> Unit = {}) {
     var confirmStop by remember { mutableStateOf(false) }
     var dockHeight by remember { mutableStateOf(0) }
     Ios6WallpaperPage(Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            HomeTopBar(host)
+            HomeTopBar(host, onOpenFiles)
             // The device fits this room, but its drawing runs on under the dock and off the screen's sides and
             // bottom; only the top stays clear, cut where the top bar ends.
             Box(Modifier.weight(1f).fillMaxWidth().drawWithContent {
@@ -100,13 +101,16 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
 
 /** The iOS 6 navigation bar: the selected device on the left, its session state on the right. */
 @Composable
-private fun HomeTopBar(host: GuestHost) {
+private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
     val device = host.selected
     Ios6NavBar(
         title = device?.name ?: "No device",
         subtitle = device?.subtitle ?: statusLabel(host.status),
         start = {
-            Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
+                Ios6BarButton(icon = Icons.Filled.Folder, label = "iOS files", onClick = onOpenFiles, tag = "open_ios_files")
+            }
         },
         end = { StatusPill(host.status) })
 }

@@ -19,6 +19,9 @@ internal data class RemoteEntry(
 internal class FilesSession(context: Context, val socket: String) : Closeable {
     class Failure(message: String) : Exception(message)
 
+    @Volatile var rootAccess: Boolean = false
+        private set
+
     private val process: Process
     private val reader: BufferedReader
     private val writer: OutputStream
@@ -46,6 +49,7 @@ internal class FilesSession(context: Context, val socket: String) : Closeable {
         }, "ios-files-watchdog").apply { isDaemon = true; start() }
         val ready = read()
         if (!ready.optBoolean("ready")) throw Failure("The iOS file service did not become ready.")
+        rootAccess = ready.optBoolean("root_access", false)
         idleLimit = 600L
     }
 

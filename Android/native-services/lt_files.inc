@@ -312,9 +312,22 @@ static int files_fields(char *line, char **fields, int max)
  *   LIST dir | MKDIR dir | RM path | PULL remote local | PUSH local remote
  * Ends when stdin closes. */
 /* Open the stock iOS media AFC service. This build deliberately does not depend on afc2. */
-static afc_client_t files_afc_open(struct session *s)
+static afc_client_t files_afc_open(struct session *s, int *root_access)
 {
-	lockdownd_service_descriptor_t service = start_service(s, AFC_SERVICE_NAME);
+	*root_access = 0;
+	/* A jailbroken guest may expose AFC2. Probe quietly; never try to bypass iOS protection. */
+	lockdownd_service_descriptor_t service = start_service_quiet(s, "com.apple.afc2");
+	if (service) {
+		afc_client_t root = NULL;
+		afc_error_t root_err = afc_client_new(s->device, service, &root);
+		lockdownd_service_descriptor_free(service);
+		if (root_err == AFC_E_SUCCESS) {
+			*root_access = 1;
+			return root;
+		}
+	}
+	/* Stock AFC intentionally exposes only the user's Media area, not the system root. */
+	service = start_service(s, AFC_SERVICE_NAME);
 	if (!service) {
 		emit_error("The guest offers no file service yet. Try again after iOS finishes starting.");
 		return NULL;
@@ -331,7 +344,8 @@ static afc_client_t files_afc_open(struct session *s)
 
 static int action_files_session(struct session *s)
 {
-	afc_client_t afc = files_afc_open(s);
+	int root_access = 0;
+	afc_client_t afc = files_afc_open(s, &root_access);
 	if (!afc)
 		return 1;
 	/* The guest's own id, so the app keeps one folder per device. Empty when it will not say. */
@@ -345,7 +359,7 @@ static int action_files_session(struct session *s)
 			plist_free(node);
 	}
 	struct buf ready = {0};
-	buf_puts(&ready, "{\"result\":{\"ready\":true,\"udid\":");
+	buf_printf(&ready, "{\"result\":{\"ready\":true,\"root_access\":%s,\"writable\":%s,\"udid\":", root_access ? "true" : "false", root_access ? "false" : "true");
 	json_string(&ready, udid ? udid : "");
 	buf_puts(&ready, "}}");
 	emit(&ready);
@@ -360,7 +374,10 @@ static int action_files_session(struct session *s)
 			continue;
 		char *f[3] = {NULL, NULL, NULL};
 		int n = files_fields(line, f, 3);
-		if (!strcmp(f[0], "LIST") && n == 2)
+		if (root_access && (!strcmp(f[0], "MKDIR") || !strcmp(f[0], "RM") ||
+		                   !strcmp(f[0], "RENAME") || !strcmp(f[0], "PUSH"))) {
+			emit_error("AFC2 root view is read-only in this build.");
+		} else if (!strcmp(f[0], "LIST") && n == 2)
 			files_list(afc, f[1]);
 		else if (!strcmp(f[0], "MKDIR") && n == 2)
 			files_mkdir(afc, f[1]);

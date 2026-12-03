@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 
 internal data class RemoteEntry(
     val name: String,
-    val dir: Boolean,
+    val dir: Boolean?,
     val size: Long,
     val mtime: Long,
 )
@@ -73,12 +73,17 @@ internal class FilesSession(context: Context, val socket: String) : Closeable {
         return read()
     }
 
-    fun list(dir: String): List<RemoteEntry> {
-        val entries = call("LIST", dir).optJSONArray("entries") ?: return emptyList()
+    fun open(dir: String): List<RemoteEntry>? {
+        val response = call("LIST", dir)
+        if (!response.optBoolean("exists", true)) return null
+        val entries = response.optJSONArray("entries") ?: return emptyList()
         return (0 until entries.length()).map { entries.getJSONObject(it) }.map {
-            RemoteEntry(it.getString("name"), it.getBoolean("dir"), it.optLong("bytes"), it.optLong("mtime"))
+            RemoteEntry(it.getString("name"), if (it.isNull("dir")) null else it.optBoolean("dir"),
+                it.optLong("bytes"), it.optLong("mtime"))
         }
     }
+
+    fun list(dir: String): List<RemoteEntry> = open(dir) ?: emptyList()
 
     fun mkdir(path: String) { call("MKDIR", path) }
     fun remove(path: String) { call("RM", path) }

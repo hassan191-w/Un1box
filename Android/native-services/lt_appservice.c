@@ -1546,14 +1546,14 @@ out:
 	return rc;
 }
 
-#include "lt_files.inc"
-
 static void usage_error(const char *detail)
 {
 	emit_error("%s Usage: info|list|crashlog --socket PATH, install --socket PATH --ipa PATH --bundle-id ID, "
 		   "uninstall --socket PATH --bundle-id ID, push|pull --socket PATH --local PATH --remote PATH [--service NAME], "
 		   "or syslog --socket PATH --seconds 1..600, or files-session --socket PATH", detail);
 }
+
+#include "lt_files.inc"
 
 int main(int argc, char **argv)
 {

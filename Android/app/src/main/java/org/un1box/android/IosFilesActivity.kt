@@ -167,27 +167,27 @@ class IosFilesActivity : ComponentActivity() {
                             }
                             val visible = entries.filter { it.name.contains(query, ignoreCase = true) }
                                 .sortedWith(when (sortMode) {
-                                    1 -> compareByDescending<RemoteEntry> { it.dir }.thenByDescending { it.size }
+                                    1 -> compareByDescending<RemoteEntry> { it.dir == true }.thenByDescending { it.size }
                                     2 -> compareByDescending<RemoteEntry> { it.dir }.thenByDescending { it.mtime }
                                     else -> compareByDescending<RemoteEntry> { it.dir }.thenBy { it.name.lowercase() }
                                 })
                             items(visible, key = { it.name }) { entry ->
                                 val marked = entry.name in selected
                                 Card(shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Row(Modifier.fillMaxWidth().clickable(enabled = !busy && entry.dir) {
-                                        selected.clear(); refresh(join(path, entry.name))
+                                    Row(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                                        openEntry(entry)
                                     }.padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
                                         Checkbox(checked = marked, onCheckedChange = {
                                             if (it) selected.add(entry.name) else selected.remove(entry.name)
                                         }, enabled = !busy)
-                                        Text(if (entry.dir) "📁" else fileEmoji(entry.name), modifier = Modifier.padding(horizontal = 8.dp))
+                                        Text(if (entry.dir == true) "📁" else if (entry.dir == null) "📂" else fileEmoji(entry.name), modifier = Modifier.padding(horizontal = 8.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(entry.name, style = MaterialTheme.typography.bodyLarge)
-                                            Text(if (entry.dir) "Folder" else Formatter.formatShortFileSize(this@IosFilesActivity, entry.size),
+                                            Text(when (entry.dir) { true -> "Folder"; false -> Formatter.formatShortFileSize(this@IosFilesActivity, entry.size); null -> "Tap to open or download" },
                                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BAEC3))
                                         }
-                                        if (entry.dir) Text("Open  ›", color = Color(0xFF79B8FF))
+                                        Text(if (entry.dir == true) "Open  ›" else "Open / Download  ›", color = Color(0xFF79B8FF))
                                     }
                                 }
                             }
@@ -227,6 +227,34 @@ class IosFilesActivity : ComponentActivity() {
     private fun join(dir: String, name: String) = if (dir == "/") "/$name" else "$dir/$name"
     private fun up() { if (path == "/") finish() else refresh(path.substringBeforeLast('/').ifEmpty { "/" }) }
 
+    /** A single tap opens a directory, or downloads a file straight to Download/Un1box. */
+    private fun openEntry(entry: RemoteEntry) {
+        val target = join(path, entry.name)
+        busy = true
+        status = "Opening ${entry.name}…"
+        io.execute {
+            val temp = File(cacheDir, "ios-open-${System.nanoTime()}")
+            try {
+                val children = FilesLink.use(applicationContext, socket) { it.open(target) }
+                if (children != null) {
+                    selected.clear()
+                    path = target
+                    entries = children
+                    status = if (children.isEmpty()) "This folder is empty." else "${children.size} item(s) · tap an item to open or download"
+                } else {
+                    FilesLink.use(applicationContext, socket) { it.pull(target, temp) }
+                    saveToDownloads(this@IosFilesActivity, temp, entry.name)
+                    status = "Downloaded ${entry.name} to Download/Un1box."
+                }
+            } catch (e: Exception) {
+                status = "Could not open or download ${entry.name}: ${e.message}"
+            } finally {
+                temp.delete()
+                busy = false
+            }
+        }
+    }
+
     private fun refresh(dir: String) {
         if (socket.isEmpty()) return
         busy = true; status = "Loading $dir…"; selected.clear()
@@ -238,7 +266,7 @@ class IosFilesActivity : ComponentActivity() {
                 }
                 entries = result
                 path = dir
-                status = if (result.isEmpty()) "This folder is empty." else "${result.size} item(s)"
+                status = if (result.isEmpty()) "This folder is empty." else "${result.size} item(s) · tap an item to open or download"
             } catch (e: Exception) { status = "Could not open folder: ${e.message}" }
             busy = false
         }
@@ -287,7 +315,7 @@ class IosFilesActivity : ComponentActivity() {
 
     private fun downloadSelected() {
         val names = selected.toList()
-        val files = entries.filter { it.name in names && !it.dir }
+        val files = entries.filter { it.name in names && it.dir != true }
         if (files.isEmpty()) { status = "Select one or more files to download."; return }
         busy = true; status = "Preparing downloads…"
         io.execute {

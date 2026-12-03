@@ -58,6 +58,7 @@ class IosFilesActivity : ComponentActivity() {
     private var entries by mutableStateOf(emptyList<RemoteEntry>())
     private var status by mutableStateOf("Connecting to the iOS device…")
     private var busy by mutableStateOf(false)
+    private var rootAccess by mutableStateOf(false)
     private var query by mutableStateOf("")
     private var sortMode by mutableStateOf(0)
     private val selected = mutableStateListOf<String>()
@@ -97,7 +98,7 @@ class IosFilesActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text("iOS File Manager", style = MaterialTheme.typography.headlineSmall)
-                                Text("Connected device · AFC", style = MaterialTheme.typography.labelMedium,
+                                Text(if (rootAccess) "Full filesystem · read-only" else "Media folder · AFC", style = MaterialTheme.typography.labelMedium,
                                     color = Color(0xFF8BD5CA))
                             }
                             TextButton(onClick = { refresh(path) }, enabled = !busy) { Text("Refresh") }
@@ -118,8 +119,10 @@ class IosFilesActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { uploadPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Upload") }
-                            OutlinedButton(onClick = { folderName = ""; folderDialog = true }, enabled = !busy) { Text("New folder") }
+                            if (!rootAccess) {
+                                Button(onClick = { uploadPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Upload") }
+                                OutlinedButton(onClick = { folderName = ""; folderDialog = true }, enabled = !busy) { Text("New folder") }
+                            }
                             OutlinedButton(onClick = { sortMode = (sortMode + 1) % 3 }, enabled = !busy) {
                                 Text(when (sortMode) { 1 -> "Sort: size"; 2 -> "Sort: newest"; else -> "Sort: name" })
                             }
@@ -138,8 +141,8 @@ class IosFilesActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text("${selected.size} selected", modifier = Modifier.weight(1f))
                                 OutlinedButton(onClick = { downloadSelected() }, enabled = !busy) { Text("Download") }
-                                OutlinedButton(onClick = { deleteDialog = true }, enabled = !busy) { Text("Delete") }
-                                if (selected.size == 1) OutlinedButton(onClick = {
+                                if (!rootAccess) OutlinedButton(onClick = { deleteDialog = true }, enabled = !busy) { Text("Delete") }
+                                if (!rootAccess && selected.size == 1) OutlinedButton(onClick = {
                                     renameOriginal = selected.first()
                                     renameName = renameOriginal
                                     renameDialog = true
@@ -229,7 +232,10 @@ class IosFilesActivity : ComponentActivity() {
         busy = true; status = "Loading $dir…"; selected.clear()
         io.execute {
             try {
-                val result = FilesLink.use(applicationContext, socket) { it.list(dir) }
+                val result = FilesLink.use(applicationContext, socket) {
+                    rootAccess = it.rootAccess
+                    it.list(dir)
+                }
                 entries = result
                 path = dir
                 status = if (result.isEmpty()) "This folder is empty." else "${result.size} item(s)"

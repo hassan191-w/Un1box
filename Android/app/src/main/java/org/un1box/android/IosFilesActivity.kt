@@ -64,6 +64,9 @@ class IosFilesActivity : ComponentActivity() {
     private var folderDialog by mutableStateOf(false)
     private var folderName by mutableStateOf("")
     private var deleteDialog by mutableStateOf(false)
+    private var renameDialog by mutableStateOf(false)
+    private var renameName by mutableStateOf("")
+    private var renameOriginal by mutableStateOf("")
 
     private val uploadPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) upload(uris)
@@ -128,6 +131,11 @@ class IosFilesActivity : ComponentActivity() {
                                 Text("${selected.size} selected", modifier = Modifier.weight(1f))
                                 OutlinedButton(onClick = { downloadSelected() }, enabled = !busy) { Text("Download") }
                                 OutlinedButton(onClick = { deleteDialog = true }, enabled = !busy) { Text("Delete") }
+                                if (selected.size == 1) OutlinedButton(onClick = {
+                                    renameOriginal = selected.first()
+                                    renameName = renameOriginal
+                                    renameDialog = true
+                                }, enabled = !busy) { Text("Rename") }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -178,6 +186,17 @@ class IosFilesActivity : ComponentActivity() {
                             singleLine = true, label = { Text("Folder name") }) },
                         confirmButton = { TextButton(onClick = { createFolder(folderName); folderDialog = false }) { Text("Create") } },
                         dismissButton = { TextButton(onClick = { folderDialog = false }) { Text("Cancel") } },
+                    )
+                    if (renameDialog) AlertDialog(
+                        onDismissRequest = { renameDialog = false },
+                        title = { Text("Rename item") },
+                        text = { OutlinedTextField(value = renameName, onValueChange = { renameName = it },
+                            singleLine = true, label = { Text("New name") }) },
+                        confirmButton = { TextButton(onClick = {
+                            renameSelected(renameOriginal, renameName)
+                            renameDialog = false
+                        }) { Text("Rename") } },
+                        dismissButton = { TextButton(onClick = { renameDialog = false }) { Text("Cancel") } },
                     )
                     if (deleteDialog) AlertDialog(
                         onDismissRequest = { deleteDialog = false },
@@ -269,6 +288,30 @@ class IosFilesActivity : ComponentActivity() {
                 status = "Downloaded $done file(s) to Download/Un1box."
                 selected.clear()
             } catch (e: Exception) { status = "Downloaded $done, then failed: ${e.message}" }
+            busy = false
+        }
+    }
+
+    private fun renameSelected(oldName: String, rawNewName: String) {
+        val newName = safeName(rawNewName.trim())
+        if (newName.isBlank() || newName == "." || newName == ".." || newName.contains('/')) {
+            status = "Enter a valid name."
+            return
+        }
+        if (newName == oldName) return
+        busy = true
+        status = "Renaming…"
+        io.execute {
+            try {
+                FilesLink.use(applicationContext, socket) {
+                    it.rename(join(path, oldName), join(path, newName))
+                }
+                selected.clear()
+                entries = FilesLink.use(applicationContext, socket) { it.list(path) }
+                status = "Renamed to $newName."
+            } catch (e: Exception) {
+                status = "Could not rename item: ${e.message}"
+            }
             busy = false
         }
     }

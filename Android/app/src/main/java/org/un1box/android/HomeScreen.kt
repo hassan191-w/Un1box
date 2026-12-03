@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -109,7 +108,7 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
         start = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
-                Ios6BarButton(icon = Icons.Filled.Folder, label = "iOS files", onClick = onOpenFiles, tag = "open_ios_files")
+                Ios6BarButton(icon = LtIcons.Folder, label = "iOS files", onClick = onOpenFiles, tag = "open_ios_files")
             }
         },
         end = { StatusPill(host.status) })

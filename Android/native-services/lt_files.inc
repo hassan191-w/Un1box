@@ -146,6 +146,34 @@ static int files_remove(afc_client_t afc, const char *path)
 	return 0;
 }
 
+static int files_rename(afc_client_t afc, const char *from, const char *to)
+{
+	if (!files_remote_valid(from) || !files_remote_valid(to) ||
+	    !strcmp(from, "/") || !strcmp(to, "/") || !strcmp(from, to)) {
+		emit_error("That iOS file name is not allowed.");
+		return 1;
+	}
+	struct file_info destination;
+	int exists = files_info_quiet(afc, to, &destination);
+	if (exists == 0) {
+		emit_error("An item with that name already exists.");
+		return 1;
+	}
+	if (exists < 0) {
+		emit_error("Could not check the destination name.");
+		return 1;
+	}
+	afc_error_t err = afc_rename_path(afc, from, to);
+	if (err != AFC_E_SUCCESS) {
+		afc_check(err, "rename the iOS item");
+		return 1;
+	}
+	struct buf b = {0};
+	buf_puts(&b, "{\\"result\\":{\\"ok\\":true}}");
+	emit(&b);
+	return 0;
+}
+
 static int files_pull(afc_client_t afc, const char *remote, const char *local)
 {
 	if (!files_remote_valid(remote) || !files_local_valid(local)) {
@@ -338,6 +366,8 @@ static int action_files_session(struct session *s)
 			files_mkdir(afc, f[1]);
 		else if (!strcmp(f[0], "RM") && n == 2)
 			files_remove(afc, f[1]);
+		else if (!strcmp(f[0], "RENAME") && n == 3)
+			files_rename(afc, f[1], f[2]);
 		else if (!strcmp(f[0], "PULL") && n == 3)
 			files_pull(afc, f[1], f[2]);
 		else if (!strcmp(f[0], "PUSH") && n == 3)

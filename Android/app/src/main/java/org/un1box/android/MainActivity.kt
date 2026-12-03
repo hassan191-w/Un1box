@@ -320,7 +320,23 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                             profileNotice = b.getString("profileNotice") ?: ""
                             sessionOwned = b.getBoolean("sessionStarted")
                             val socket = if (status == "running") b.getString("usbMuxSocket") ?: "" else ""
-                            if (socket != muxSocket) { muxSocket = socket; store.guestChanged(); if (socket.isNotEmpty() && overlay == Screen.STORE) store.refreshGuest() }
+                            if (socket != muxSocket) {
+                                muxSocket = socket
+                                store.guestChanged()
+                                if (socket.isNotEmpty()) {
+                                    if (overlay == Screen.STORE) store.refreshGuest()
+                                    // Warm the AFC session as soon as the guest is ready, not when the
+                                    // user first opens Files. The worker runs off the UI thread and keeps
+                                    // the session alive for the file manager to reuse.
+                                    Thread({
+                                        runCatching {
+                                            FilesLink.use(applicationContext, socket) { it.list("/") }
+                                        }
+                                    }, "ios-files-warmup").apply { isDaemon = true; start() }
+                                } else {
+                                    FilesLink.closeIfIdle(0)
+                                }
+                            }
                             appServicesError = b.getString("appServicesError") ?: ""
                             cameraStatus = b.getString("cameraStatus") ?: ""
                             microphoneStatus = b.getString("microphoneStatus") ?: ""

@@ -352,7 +352,7 @@ class IosFilesActivity : ComponentActivity() {
         }
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
 
-    private fun safeName(raw: String): String = raw.map { ch -> if (ch == '/' || ch == '\\\\' || ch.isISOControl() || ch in ":*?\"<>|") '_' else ch }.joinToString("").trim().ifEmpty { "file" }
+    private fun safeName(raw: String): String = raw.map { ch -> if (ch == '/' || ch == '\\' || ch.isISOControl() || ch in ":*?\"<>|") '_' else ch }.joinToString("").trim().ifEmpty { "file" }
 
     private fun uniqueName(current: List<RemoteEntry>, name: String): String {
         val taken = current.map { it.name }.toHashSet()

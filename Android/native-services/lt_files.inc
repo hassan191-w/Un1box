@@ -199,7 +199,7 @@ static int files_pull(afc_client_t afc, const char *remote, const char *local)
 		afc_file_close(afc, handle);
 		return 1;
 	}
-	static char chunk[65536];
+	static char chunk[1u << 20];
 	uint64_t total = 0;
 	for (;;) {
 		uint32_t got = 0;
@@ -255,7 +255,7 @@ static int files_push(afc_client_t afc, const char *local, const char *remote)
 		close(fd);
 		return 1;
 	}
-	static char chunk[65536];
+	static char chunk[1u << 20];
 	uint64_t total = 0;
 	for (;;) {
 		ssize_t got = read(fd, chunk, sizeof(chunk));

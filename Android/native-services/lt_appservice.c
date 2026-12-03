@@ -1546,17 +1546,21 @@ out:
 	return rc;
 }
 
+#include "lt_files.inc"
+
 static void usage_error(const char *detail)
 {
 	emit_error("%s Usage: info|list|crashlog --socket PATH, install --socket PATH --ipa PATH --bundle-id ID, "
 		   "uninstall --socket PATH --bundle-id ID, push|pull --socket PATH --local PATH --remote PATH [--service NAME], "
-		   "or syslog --socket PATH --seconds 1..600", detail);
+		   "or syslog --socket PATH --seconds 1..600, or files-session --socket PATH", detail);
 }
 
 int main(int argc, char **argv)
 {
 	parent_death_guard();
 	signal(SIGPIPE, SIG_IGN);
+	if (argc > 1 && strcmp(argv[1], "files-session") == 0)
+		return files_session_main(argc, argv);
 
 	if (argc < 2) {
 		usage_error("Missing action.");

@@ -78,6 +78,7 @@ internal class FilesSession(context: Context, val socket: String) : Closeable {
 
     fun mkdir(path: String) { call("MKDIR", path) }
     fun remove(path: String) { call("RM", path) }
+    fun rename(from: String, to: String) { call("RENAME", from, to) }
     fun pull(remote: String, to: File) { call("PULL", remote, to.absolutePath) }
     fun push(from: File, remote: String) { call("PUSH", from.absolutePath, remote) }
 

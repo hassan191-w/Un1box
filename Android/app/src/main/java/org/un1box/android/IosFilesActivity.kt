@@ -168,8 +168,8 @@ class IosFilesActivity : ComponentActivity() {
                             val visible = entries.filter { it.name.contains(query, ignoreCase = true) }
                                 .sortedWith(when (sortMode) {
                                     1 -> compareByDescending<RemoteEntry> { it.dir == true }.thenByDescending { it.size }
-                                    2 -> compareByDescending<RemoteEntry> { it.dir }.thenByDescending { it.mtime }
-                                    else -> compareByDescending<RemoteEntry> { it.dir }.thenBy { it.name.lowercase() }
+                                    2 -> compareByDescending<RemoteEntry> { it.dir == true }.thenByDescending { it.mtime }
+                                    else -> compareByDescending<RemoteEntry> { it.dir == true }.thenBy { it.name.lowercase() }
                                 })
                             items(visible, key = { it.name }) { entry ->
                                 val marked = entry.name in selected

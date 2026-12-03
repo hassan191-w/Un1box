@@ -124,7 +124,7 @@ class IosFilesActivity : ComponentActivity() {
                                 OutlinedButton(onClick = { folderName = ""; folderDialog = true }, enabled = !busy) { Text("New folder") }
                             }
                             OutlinedButton(onClick = { sortMode = (sortMode + 1) % 3 }, enabled = !busy) {
-                                Text(when (sortMode) { 1 -> "Sort: size"; 2 -> "Sort: newest"; else -> "Sort: name" })
+                                Text("Sort")
                             }
                         }
                         if (entries.isNotEmpty()) {
@@ -187,7 +187,7 @@ class IosFilesActivity : ComponentActivity() {
                                             Text(when (entry.dir) { true -> "Folder"; false -> Formatter.formatShortFileSize(this@IosFilesActivity, entry.size); null -> "Tap to open or download" },
                                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFF9BAEC3))
                                         }
-                                        Text(if (entry.dir == true) "Open  ›" else "Open / Download  ›", color = Color(0xFF79B8FF))
+                                        Text("Open  ›", color = Color(0xFF79B8FF), maxLines = 1, softWrap = false)
                                     }
                                 }
                             }

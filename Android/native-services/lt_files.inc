@@ -76,15 +76,8 @@ static int files_list(afc_client_t afc, const char *dir)
 	for (size_t i = 0; names && names[i]; i++) {
 		if (!strcmp(names[i], ".") || !strcmp(names[i], ".."))
 			continue;
-		char path[1100];
-		snprintf(path, sizeof(path), "%s%s%s", dir, strcmp(dir, "/") ? "/" : "", names[i]);
-		struct file_info fi;
-		int rc = files_info_quiet(afc, path, &fi);
-		if (rc == 1 || (rc == 0 && fi.is_link))
-			continue;
-		/* An entry the device will not describe is still listed, as an empty file. */
-		if (rc < 0)
-			memset(&fi, 0, sizeof(fi));
+		/* Names are returned immediately. Per-entry stat calls made large folders
+		 * appear frozen; type and size are resolved only when the user opens an item. */
 		if (++count > 5000) {
 			emit_error("The iOS folder has more than 5000 items.");
 			goto fail;
@@ -93,7 +86,7 @@ static int files_list(afc_client_t afc, const char *dir)
 			buf_puts(&b, ",");
 		buf_puts(&b, "{\"name\":");
 		json_string(&b, names[i]);
-		buf_printf(&b, ",\"dir\":%s,\"bytes\":%" PRIu64 ",\"mtime\":%" PRId64 "}", fi.is_dir ? "true" : "false", fi.size, fi.mtime_ms);
+		buf_puts(&b, ",\"dir\":null,\"bytes\":0,\"mtime\":0}");
 	}
 	buf_puts(&b, "]}}");
 	emit(&b);

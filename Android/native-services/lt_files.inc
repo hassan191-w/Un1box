@@ -169,7 +169,7 @@ static int files_rename(afc_client_t afc, const char *from, const char *to)
 		return 1;
 	}
 	struct buf b = {0};
-	buf_puts(&b, "{\\"result\\":{\\"ok\\":true}}");
+	buf_puts(&b, "{\"result\":{\"ok\":true}}");
 	emit(&b);
 	return 0;
 }

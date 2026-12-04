@@ -122,6 +122,8 @@ class IosFilesActivity : ComponentActivity() {
                             if (!rootAccess) {
                                 Button(onClick = { uploadPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Upload") }
                                 OutlinedButton(onClick = { folderName = ""; folderDialog = true }, enabled = !busy) { Text("New folder") }
+                            } else {
+                                Button(onClick = { exportIosRoot() }, enabled = !busy) { Text("Export iOS root") }
                             }
                             OutlinedButton(onClick = { sortMode = (sortMode + 1) % 3 }, enabled = !busy) {
                                 Text("Sort")
@@ -377,6 +379,118 @@ class IosFilesActivity : ComponentActivity() {
                 status = "Deleted $done item(s)."
             } catch (e: Exception) { status = "Deleted $done, then failed: ${e.message}" }
             busy = false
+        }
+    }
+
+    /**
+     * Copy the read-only AFC2 filesystem into Android/data/.../files.
+     * Traversal is bounded and excludes live virtual filesystems.
+     */
+    private fun exportIosRoot() {
+        if (!rootAccess || socket.isEmpty()) {
+            status = "Full iOS root export requires an AFC2 connection."
+            return
+        }
+        busy = true
+        status = "Preparing iOS root export…"
+        io.execute {
+            val base = getExternalFilesDir(null) ?: filesDir
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+            val destination = File(base, "iOS/Root-" + stamp)
+            val counts = intArrayOf(0, 0, 0) // files, folders, skipped/failed
+            try {
+                if (!destination.mkdirs() && !destination.isDirectory) error("Cannot create export folder")
+                FilesLink.use(applicationContext, socket) { session ->
+                    fun copyDirectory(remoteDir: String, localDir: File, depth: Int) {
+                        if (depth > 24 || counts[0] + counts[1] >= 50000) {
+                            counts[2]++
+                            return
+                        }
+                        val children = session.open(remoteDir) ?: run {
+                            counts[2]++
+                            return
+                        }
+                        if (!localDir.exists() && !localDir.mkdirs()) {
+                            counts[2]++
+                            return
+                        }
+                        counts[1]++
+                        for (entry in children) {
+                            if (entry.name.isBlank() || entry.name == "." || entry.name == ".." ||
+                                entry.name.contains('/') || entry.name.any { it.toInt() == 92 }) {
+                                counts[2]++
+                                continue
+                            }
+                            if (remoteDir == "/" && entry.name in setOf("dev", "proc", "sys")) {
+                                counts[2]++
+                                continue
+                            }
+                            if (counts[0] + counts[1] >= 50000) {
+                                counts[2]++
+                                return
+                            }
+                            val safeName = entry.name.map { ch ->
+                                if (ch.isISOControl() || ch in ":*?""<>|" || ch.toInt() == 92) '_' else ch
+                            }.joinToString("").ifBlank { "_" }
+                            val remote = if (remoteDir == "/") "/" + entry.name else remoteDir + "/" + entry.name
+                            val local = File(localDir, safeName)
+                            val nested = runCatching { session.open(remote) }.getOrNull()
+                            if (nested != null) {
+                                if (depth >= 24 || !local.mkdirs() && !local.isDirectory) {
+                                    counts[2]++
+                                } else {
+                                    counts[1]++
+                                    copyDirectoryChildren(remote, local, nested, depth + 1, session, counts)
+                                }
+                            } else {
+                                runCatching { session.pull(remote, local) }
+                                    .onSuccess { counts[0]++ }
+                                    .onFailure { counts[2]++ }
+                            }
+                        }
+                    }
+                    copyDirectory("/", destination, 0)
+                }
+                status = "Export finished: " + counts[0] + " files, " + counts[1] + " folders, " +
+                    counts[2] + " skipped/failed. Saved in Android/data/org.un1box.android/files/iOS/Root-" + stamp
+            } catch (e: Exception) {
+                status = "Root export stopped: " + e.message + ". Partial copy: " + destination.absolutePath
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun copyDirectoryChildren(
+        remoteDir: String, localDir: File, children: List<RemoteEntry>, depth: Int,
+        session: FilesSession, counts: IntArray
+    ) {
+        if (depth > 24) { counts[2]++; return }
+        for (entry in children) {
+            if (entry.name.isBlank() || entry.name == "." || entry.name == ".." ||
+                entry.name.contains('/') || entry.name.any { it.toInt() == 92 }) {
+                counts[2]++
+                continue
+            }
+            if (counts[0] + counts[1] >= 50000) { counts[2]++; return }
+            val safeName = entry.name.map { ch ->
+                if (ch.isISOControl() || ch in ":*?""<>|" || ch.toInt() == 92) '_' else ch
+            }.joinToString("").ifBlank { "_" }
+            val remote = remoteDir + "/" + entry.name
+            val local = File(localDir, safeName)
+            val nested = runCatching { session.open(remote) }.getOrNull()
+            if (nested != null) {
+                if (depth >= 24 || !local.mkdirs() && !local.isDirectory) {
+                    counts[2]++
+                } else {
+                    counts[1]++
+                    copyDirectoryChildren(remote, local, nested, depth + 1, session, counts)
+                }
+            } else {
+                runCatching { session.pull(remote, local) }
+                    .onSuccess { counts[0]++ }
+                    .onFailure { counts[2]++ }
+            }
         }
     }
 

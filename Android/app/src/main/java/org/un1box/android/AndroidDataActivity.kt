@@ -23,6 +23,7 @@ import java.io.File
  * Unified Android Data hub: phone storage plus the app's emulated Apple devices.
  * SAF grants are persisted so the user can return to a folder without selecting it again.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 class AndroidDataActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SOCKET = "org.un1box.android.extra.ANDROID_DATA_SOCKET"
@@ -111,11 +112,12 @@ class AndroidDataActivity : ComponentActivity() {
                                         supportingContent = { Text(details) },
                                         leadingContent = { Text(if (details.contains("iPad", true)) "▣" else "📱") },
                                         trailingContent = { if (name == selectedDevice) Text("Selected", color = MaterialTheme.colorScheme.primary) },
-                                        modifier = Modifier.clickable { openAppleDevice() }
+                                        modifier = Modifier.clickable(enabled = name == selectedDevice && socket.isNotEmpty()) { openAppleDevice() }
                                     )
                                     HorizontalDivider()
                                 }
                             }
+                            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                             if (socket.isEmpty()) Text("Start the selected iOS device to browse its live filesystem.", style = MaterialTheme.typography.bodySmall)
                             else Button(onClick = { openAppleDevice() }, modifier = Modifier.fillMaxWidth()) { Text("Browse selected iOS device files") }
                         }

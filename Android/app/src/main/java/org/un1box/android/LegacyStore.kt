@@ -117,44 +117,57 @@ object LegacyStore {
     }
 
     private fun open(url: String): HttpURLConnection {
-        val parsed = URL(url)
-        if (parsed.protocol != "https" || parsed.host.isNullOrEmpty() || parsed.userInfo != null) throw StoreError("The catalog supplied an invalid HTTPS address.")
-        val connection = parsed.openConnection() as HttpsURLConnection
-        connection.connectTimeout = 30_000
-        connection.readTimeout = 30_000
-        connection.setRequestProperty("User-Agent", USER_AGENT)
-        connection.setRequestProperty("Accept", "application/json, application/octet-stream, image/*")
-        // Keep the platform's normal certificate validation. Android 10 (API 29) already
-        // supports TLS 1.2; do not install a permissive trust manager or custom cipher list.
-        // HTTPS redirects are allowed, but a redirect may never downgrade the request.
-        val code = try {
-            connection.connect()
-            connection.responseCode
-        } catch (e: java.net.UnknownHostException) {
-            connection.disconnect()
-            // Per-app network restrictions can surface as DNS failures on Android builds.
-            throw StoreError("Could not reach Legacy Store. Check your connection and Un1box's network permission.")
-        } catch (e: javax.net.ssl.SSLHandshakeException) {
-            connection.disconnect()
-            throw StoreError("Secure connection to Legacy Store failed. Check the device date/time and Android system certificates.")
-        } catch (e: java.io.IOException) {
-            connection.disconnect()
-            throw StoreError("Could not connect to Legacy Store: ${e.message}")
+        // Follow redirects ourselves. HttpURLConnection's automatic redirect handling can
+        // obscure the final URL, making a post-redirect HTTPS check unreliable on older Android.
+        var address = URL(url)
+        repeat(6) { redirectCount ->
+            if (address.protocol != "https" || address.host.isNullOrEmpty() || address.userInfo != null) {
+                throw StoreError("The catalog supplied an invalid HTTPS address.")
+            }
+            val connection = address.openConnection() as HttpsURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            connection.setRequestProperty("Accept", "application/json, application/octet-stream, image/*")
+            // Use Android's standard trust store and hostname verification on API 29+.
+            val code = try {
+                connection.connect()
+                connection.responseCode
+            } catch (e: java.net.UnknownHostException) {
+                connection.disconnect()
+                throw StoreError("Could not reach Legacy Store. Check your connection and Un1box's network permission.")
+            } catch (e: javax.net.ssl.SSLHandshakeException) {
+                connection.disconnect()
+                throw StoreError("Secure connection to Legacy Store failed. Check the device date/time and Android system certificates.")
+            } catch (e: java.io.IOException) {
+                connection.disconnect()
+                throw StoreError("Could not connect to Legacy Store: ${e.message}")
+            }
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (location.isNullOrBlank()) throw StoreError("Legacy Store returned an invalid redirect.")
+                if (redirectCount == 5) throw StoreError("Legacy Store redirected too many times.")
+                address = try { URL(address, location) } catch (_: Exception) {
+                    throw StoreError("Legacy Store returned an invalid redirect.")
+                }
+                // The next iteration rejects HTTP, non-HTTPS schemes and URLs with credentials.
+                return@repeat
+            }
+            if (code != 200) {
+                val body = try { connection.errorStream?.use { it.readAtMost(4096) }?.decodeToString() ?: "" }
+                    finally { connection.disconnect() }
+                throw StoreError(when {
+                    code == 400 && "device must be one of" in body -> "Legacy Store does not support this device yet."
+                    code == 404 -> "This archived item is no longer available."
+                    code == 503 -> "The Internet Archive is busy; try again later."
+                    else -> "Legacy Store could not answer the request (HTTP $code)."
+                }, code)
+            }
+            return connection
         }
-        if (connection.url.protocol != "https") {
-            connection.disconnect()
-            throw StoreError("The catalog redirected to an insecure address.")
-        }
-        if (code != 200) {
-            val body = try { connection.errorStream?.use { it.readAtMost(4096) }?.decodeToString() ?: "" }
-                finally { connection.disconnect() }
-            throw StoreError(when {
-                code == 400 && "device must be one of" in body -> "Legacy Store does not support this device yet."
-                code == 503 -> "The Internet Archive is busy; try again later."
-                else -> "Legacy Store could not answer the request (HTTP $code)."
-            }, code)
-        }
-        return connection
+        throw StoreError("Legacy Store redirected too many times.")
     }
 
     private fun url(path: String, query: Map<String, String>) = BASE + path + if (query.isEmpty()) "" else "?" + query.entries.joinToString("&") {

@@ -97,9 +97,7 @@ class FirmwareService : Service() {
             assets.open("firmware-catalog.json").use { input -> catalog.outputStream().use { input.copyTo(it) } }
             run(libs, listOf("create", "--catalog", catalog.path, "--id", firmwareId, "--ipsw", ipsw, "--out", out.path,
                 "--guest-tools", tools.path, "--cache", cache.path,
-                "--language", Locale.getDefault().toLanguageTag(),
-                // iOS 5 and later start at the Home screen, not Setup Assistant (ignored before 5, which has none)
-                "--skip-setup") +
+                "--language", Locale.getDefault().toLanguageTag()) +
                 // the iPod touch 2G's keybag boot (iOS 4) runs its SecureROM, which no IPSW carries
                 (if (bootrom.isNotEmpty()) listOf("--bootrom", bootrom) else emptyList()) +
                 // the user chose "Use anyway" for an IPSW that isn't this version's own

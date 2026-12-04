@@ -20,8 +20,11 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 /**
- * Unified Android Data hub: phone storage plus the app's emulated Apple devices.
- * SAF grants are persisted so the user can return to a folder without selecting it again.
+ * Unified Android Data hub.
+ *
+ * The chosen SAF tree is persisted as the future shared-folder endpoint. This UI does not
+ * claim that the iOS guest is mounted yet: that requires a guest filesystem bridge.
+ * No AFC session is opened from this activity.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 class AndroidDataActivity : ComponentActivity() {
@@ -30,6 +33,8 @@ class AndroidDataActivity : ComponentActivity() {
         const val EXTRA_DEVICE_NAMES = "org.un1box.android.extra.ANDROID_DATA_DEVICE_NAMES"
         const val EXTRA_DEVICE_DETAILS = "org.un1box.android.extra.ANDROID_DATA_DEVICE_DETAILS"
         const val EXTRA_DEVICE_SELECTED = "org.un1box.android.extra.ANDROID_DATA_DEVICE_SELECTED"
+        private const val PREFS = "shared_folder_settings"
+        private const val PREF_TREE_URI = "tree_uri"
     }
 
     private var section by mutableStateOf(0)
@@ -49,14 +54,18 @@ class AndroidDataActivity : ComponentActivity() {
 
     private val chooseFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            }
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            val persisted = runCatching {
+                contentResolver.takePersistableUriPermission(uri, flags)
+                true
+            }.getOrDefault(false)
             treeUri = uri
             treeRoot = DocumentFile.fromTreeUri(this, uri)
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_TREE_URI, uri.toString()).apply()
             currentDocument = treeRoot
             loadDocumentFolder()
+            status = if (persisted) "Shared folder saved. Android access is ready; iOS guest mounting is not connected yet."
+                else "Folder selected, but Android could not persist its permission. Select it again if access is lost."
         }
     }
 
@@ -66,6 +75,20 @@ class AndroidDataActivity : ComponentActivity() {
         deviceNames = intent.getStringArrayExtra(EXTRA_DEVICE_NAMES) ?: emptyArray()
         deviceDetails = intent.getStringArrayExtra(EXTRA_DEVICE_DETAILS) ?: emptyArray()
         selectedDevice = intent.getStringExtra(EXTRA_DEVICE_SELECTED).orEmpty()
+
+        val savedUri = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_TREE_URI, null)
+        if (savedUri != null) {
+            runCatching {
+                val restored = Uri.parse(savedUri)
+                val hasGrant = contentResolver.persistedUriPermissions.any { it.uri == restored && it.isReadPermission && it.isWritePermission }
+                if (hasGrant) {
+                    treeUri = restored
+                    treeRoot = DocumentFile.fromTreeUri(this, restored)
+                } else {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_TREE_URI).apply()
+                }
+            }
+        }
         loadPhoneFolder(Environment.getExternalStorageDirectory())
         setContent {
             MaterialTheme {
@@ -83,9 +106,10 @@ class AndroidDataActivity : ComponentActivity() {
                         if (section == 0) {
                             Text(currentDocument?.name ?: currentPath, style = MaterialTheme.typography.titleSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { chooseFolder.launch(null) }) { Text("Choose folder / grant access") }
+                                OutlinedButton(onClick = { chooseFolder.launch(null) }) { Text(if (treeUri == null) "Choose shared folder" else "Change shared folder") }
                                 if (currentDocument != null) OutlinedButton(onClick = { treeRoot?.let { currentDocument = it; loadDocumentFolder() } }) { Text("Folder root") }
                             }
+                            if (treeUri != null) Text("Shared folder permission saved on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 items(rows, key = { (it.document?.uri ?: it.file?.absolutePath ?: it.name).toString() }) { row ->
@@ -102,6 +126,29 @@ class AndroidDataActivity : ComponentActivity() {
                             }
                         } else {
                             Text("Devices in this Un1box library", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(8.dp))
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("SHARED FOLDER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(treeRoot?.name ?: "No Android folder selected")
+                                    Text(
+                                        if (treeUri == null) "Choose a folder in Android storage first."
+                                        else "Android permission is saved. The iOS guest filesystem bridge is the next required part; no AFC connection is used here.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    if (treeUri != null) {
+                                        OutlinedButton(onClick = {
+                                            treeUri = null
+                                            treeRoot = null
+                                            currentDocument = null
+                                            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_TREE_URI).apply()
+                                            status = "Saved shared-folder selection cleared."
+                                        }) { Text("Forget shared folder") }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text("Apple devices", style = MaterialTheme.typography.titleSmall)
                             if (deviceNames.isEmpty()) Text("No Apple devices have been added yet.")
                             LazyColumn(Modifier.weight(1f)) {
                                 items(deviceNames.indices.toList()) { index ->
@@ -111,15 +158,11 @@ class AndroidDataActivity : ComponentActivity() {
                                         headlineContent = { Text(name) },
                                         supportingContent = { Text(details) },
                                         leadingContent = { Text(if (details.contains("iPad", true)) "▣" else "📱") },
-                                        trailingContent = { if (name == selectedDevice) Text("Selected", color = MaterialTheme.colorScheme.primary) },
-                                        modifier = Modifier.clickable(enabled = name == selectedDevice && socket.isNotEmpty()) { openAppleDevice() }
+                                        trailingContent = { if (name == selectedDevice) Text("Selected", color = MaterialTheme.colorScheme.primary) }
                                     )
                                     HorizontalDivider()
                                 }
                             }
-                            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                            if (socket.isEmpty()) Text("Start the selected iOS device to browse its live filesystem.", style = MaterialTheme.typography.bodySmall)
-                            else Button(onClick = { openAppleDevice() }, modifier = Modifier.fillMaxWidth()) { Text("Browse selected iOS device files") }
                         }
                     }
                 }
@@ -144,7 +187,10 @@ class AndroidDataActivity : ComponentActivity() {
         val children = runCatching { folder.listFiles().toList() }.getOrNull()
         rows = children.orEmpty().sortedWith(compareByDescending<DocumentFile> { it.isDirectory }.thenBy { it.name.orEmpty().lowercase() })
             .map { Row(it.name ?: "Unnamed", it.isDirectory, document = it) }
-        status = if (children == null) "Cannot read this folder." else if (children.isEmpty()) "Empty folder or access restricted by Android." else ""
+        if (children == null) status = "Cannot read this folder."
+        else if (children.isEmpty()) status = "Empty folder or access restricted by Android."
+        else if (status.startsWith("Shared folder saved")) Unit
+        else status = ""
     }
 
     private fun openRow(row: Row) {
@@ -169,10 +215,5 @@ class AndroidDataActivity : ComponentActivity() {
             if (parent != null && parent.absolutePath.startsWith(root.absolutePath)) loadPhoneFolder(parent)
             else loadPhoneFolder(root)
         }
-    }
-
-    private fun openAppleDevice() {
-        if (socket.isEmpty()) { status = "Start the selected iOS device first."; return }
-        startActivity(Intent(this, IosFilesActivity::class.java).putExtra(IosFilesActivity.EXTRA_SOCKET, socket))
     }
 }

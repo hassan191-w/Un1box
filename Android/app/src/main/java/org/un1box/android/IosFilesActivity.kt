@@ -97,7 +97,7 @@ class IosFilesActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
-                                Text("iOS File Manager", style = MaterialTheme.typography.headlineSmall)
+                                Text("Apple device files", style = MaterialTheme.typography.headlineSmall)
                                 Text(if (rootAccess) "Full filesystem · read-only" else "Media folder · AFC", style = MaterialTheme.typography.labelMedium,
                                     color = Color(0xFF8BD5CA))
                             }

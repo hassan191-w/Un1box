@@ -430,7 +430,7 @@ class IosFilesActivity : ComponentActivity() {
                                 return
                             }
                             val safeName = entry.name.map { ch ->
-                                if (ch.isISOControl() || ch in ":*?""<>|" || ch.toInt() == 92) '_' else ch
+                                if (ch.isISOControl() || (ch == ':' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') || ch.toInt() == 92) '_' else ch
                             }.joinToString("").ifBlank { "_" }
                             val remote = if (remoteDir == "/") "/" + entry.name else remoteDir + "/" + entry.name
                             val local = File(localDir, safeName)
@@ -474,7 +474,7 @@ class IosFilesActivity : ComponentActivity() {
             }
             if (counts[0] + counts[1] >= 50000) { counts[2]++; return }
             val safeName = entry.name.map { ch ->
-                if (ch.isISOControl() || ch in ":*?""<>|" || ch.toInt() == 92) '_' else ch
+                if (ch.isISOControl() || (ch == ':' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') || ch.toInt() == 92) '_' else ch
             }.joinToString("").ifBlank { "_" }
             val remote = remoteDir + "/" + entry.name
             val local = File(localDir, safeName)

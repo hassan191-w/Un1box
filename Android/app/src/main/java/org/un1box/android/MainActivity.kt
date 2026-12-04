@@ -584,12 +584,13 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun fakeSms(number: String, text: String) = modemCommand("incoming-sms", "$number|$text")
     override fun screenshot() = capture()
     private fun openIosFiles() {
-        val socket = muxSocket
-        if (status != "running" || socket.isEmpty()) {
-            error = "Start the iOS device first, then open its files."
-            return
-        }
-        startActivity(Intent(this, IosFilesActivity::class.java).putExtra(IosFilesActivity.EXTRA_SOCKET, socket))
+        val summaries = devices
+        startActivity(Intent(this, AndroidDataActivity::class.java).apply {
+            putExtra(AndroidDataActivity.EXTRA_SOCKET, muxSocket.takeIf { status == "running" }.orEmpty())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_NAMES, summaries.map { it.name }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_DETAILS, summaries.map { it.subtitle }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_SELECTED, selected?.name.orEmpty())
+        })
     }
     override fun navigate(screen: Screen) {
         when (screen) {

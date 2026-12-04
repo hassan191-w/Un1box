@@ -108,7 +108,7 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
         start = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
-                Ios6BarButton(icon = LtIcons.Folder, label = "iOS files", onClick = onOpenFiles, tag = "open_ios_files")
+                Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
             }
         },
         end = { StatusPill(host.status) })

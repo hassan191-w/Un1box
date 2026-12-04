@@ -120,20 +120,34 @@ object LegacyStore {
         val parsed = URL(url)
         if (parsed.protocol != "https" || parsed.host.isNullOrEmpty() || parsed.userInfo != null) throw StoreError("The catalog supplied an invalid HTTPS address.")
         val connection = parsed.openConnection() as HttpsURLConnection
-        connection.connectTimeout = 30_000; connection.readTimeout = 30_000
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 30_000
         connection.setRequestProperty("User-Agent", USER_AGENT)
-        // HttpURLConnection never follows a redirect across protocols, so an https
-        // request cannot be downgraded; the final URL is checked again below.
-        val code = try { connection.responseCode } catch (e: java.net.UnknownHostException) {
-            // GrapheneOS's Network permission and LineageOS's per-app network access both look like no DNS.
-            throw StoreError("Could not reach Legacy Store. Check your connection, and that Un1box is allowed network access in Android's app settings.")
+        connection.setRequestProperty("Accept", "application/json, application/octet-stream, image/*")
+        // Keep the platform's normal certificate validation. Android 10 (API 29) already
+        // supports TLS 1.2; do not install a permissive trust manager or custom cipher list.
+        // HTTPS redirects are allowed, but a redirect may never downgrade the request.
+        val code = try {
+            connection.connect()
+            connection.responseCode
+        } catch (e: java.net.UnknownHostException) {
+            connection.disconnect()
+            // Per-app network restrictions can surface as DNS failures on Android builds.
+            throw StoreError("Could not reach Legacy Store. Check your connection and Un1box's network permission.")
+        } catch (e: javax.net.ssl.SSLHandshakeException) {
+            connection.disconnect()
+            throw StoreError("Secure connection to Legacy Store failed. Check the device date/time and Android system certificates.")
         } catch (e: java.io.IOException) {
+            connection.disconnect()
             throw StoreError("Could not connect to Legacy Store: ${e.message}")
         }
-        if (connection.url.protocol != "https") { connection.disconnect(); throw StoreError("The catalog redirected to an insecure address.") }
-        if (code != 200) {
-            val body = connection.errorStream?.use { it.readAtMost(4096) }?.decodeToString() ?: ""
+        if (connection.url.protocol != "https") {
             connection.disconnect()
+            throw StoreError("The catalog redirected to an insecure address.")
+        }
+        if (code != 200) {
+            val body = try { connection.errorStream?.use { it.readAtMost(4096) }?.decodeToString() ?: "" }
+                finally { connection.disconnect() }
             throw StoreError(when {
                 code == 400 && "device must be one of" in body -> "Legacy Store does not support this device yet."
                 code == 503 -> "The Internet Archive is busy; try again later."

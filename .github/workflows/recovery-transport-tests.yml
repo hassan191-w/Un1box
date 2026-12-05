@@ -71,3 +71,17 @@ jobs:
 
       - name: Validate Android services build recipe syntax
         run: python3 -m py_compile Android/packaging/build-mobile-android.py Android/native-services/recovery/patch-libirecovery.py
+
+      - name: Verify pinned libirecovery transport patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          REVISION=93c117c29b1f6669bc4ceca8b84e1df06449fe33
+          git clone --quiet --no-checkout https://github.com/libimobiledevice/libirecovery.git "$RUNNER_TEMP/libirecovery"
+          git -C "$RUNNER_TEMP/libirecovery" checkout --quiet --detach "$REVISION"
+          python3 Android/native-services/recovery/patch-libirecovery.py \
+            "$RUNNER_TEMP/libirecovery/src/libirecovery.c" \
+            Android/native-services/recovery/irecovery_transport.inc \
+            "$RUNNER_TEMP/libirecovery/tools/irecovery.c"
+          grep -q 'UN1BOX_QEMU_TRANSPORT_V1' "$RUNNER_TEMP/libirecovery/src/libirecovery.c"
+          grep -q 'PID: 0x%04x' "$RUNNER_TEMP/libirecovery/tools/irecovery.c"

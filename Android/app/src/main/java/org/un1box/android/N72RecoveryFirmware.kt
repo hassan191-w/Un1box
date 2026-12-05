@@ -20,7 +20,7 @@ internal object N72RecoveryFirmware {
     private const val EXPECTED_SHA1 = "6e4a1edc0316d03eb22da79c4690f9c9144bbf2b"
     private const val EXPECTED_SIZE = 67_770L
     private const val RECOVERY_IMAGE_URL =
-        "https://secure-appldnld.apple.com/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
+        "https://appldnld.apple.com.edgesuite.net/content.info.apple.com/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
 
     fun imageFile(context: Context): File =
         File(File(context.filesDir, "recovery-firmware"), IMAGE_NAME)

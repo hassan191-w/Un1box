@@ -1198,7 +1198,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                                 recoveryAssetReady = true
                                 AppLog.i("Retained verified N72/7E18 iBSS for Recovery at ${retained.absolutePath}")
                             } catch (failure: Throwable) {
-                                AppLog.w("Could not retain N72/7E18 iBSS; keeping the original IPSW for retry", failure)
+                                AppLog.e("Could not retain N72/7E18 iBSS; keeping the original IPSW for retry", failure)
                             }
                         }
                     }

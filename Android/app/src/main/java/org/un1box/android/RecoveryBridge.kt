@@ -12,8 +12,6 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Owns the emulator-only Recovery RPC/TCPUSB bridge for one DFU or Recovery worker. */
 internal class RecoveryBridge(private val context: Context) {
-    private val packagedBinary get() = File(context.applicationInfo.nativeLibraryDir, "libusb_recovery_bridge.so")
-    private val binary get() = File(context.codeCacheDir, "recovery-bin/libusb_recovery_bridge")
     private val runRoot get() = File(context.filesDir, "recovery-run")
     private val logs get() = File(context.filesDir, "service-logs")
     private var child: java.lang.Process? = null
@@ -25,23 +23,11 @@ internal class RecoveryBridge(private val context: Context) {
 
     fun start(qemuSocket: String): String? {
         stop()
-        if (!packagedBinary.isFile)
-            return "Recovery bridge binary is missing from the installed app: ${packagedBinary.absolutePath}"
-        // Native-library directory is managed by Android and may be read-only.
-        // Stage a private copy in code_cache, where app-owned executables can be chmod'd.
-        try {
-            binary.parentFile?.mkdirs()
-            if (!binary.isFile || binary.length() != packagedBinary.length()) {
-                packagedBinary.inputStream().use { input ->
-                    binary.outputStream().use { output -> input.copyTo(output) }
-                }
-            }
-            Os.chmod(binary.absolutePath, 0x1ed) // 0755
+        val executable = try {
+            AppNativeExecutable.stage(context, "libusb_recovery_bridge.so", "usb_recovery_bridge")
         } catch (failure: Throwable) {
-            return "Could not stage Recovery bridge in app code cache: ${failure.message ?: failure.javaClass.simpleName}"
+            return "Could not stage Recovery bridge: ${failure.message ?: failure.javaClass.simpleName}"
         }
-        if (!binary.canExecute())
-            return "Recovery bridge copy is not executable in app code cache: ${binary.absolutePath}"
         if (qemuSocket.isBlank())
             return "The existing usbmuxd QEMU socket is unavailable."
 
@@ -56,7 +42,7 @@ internal class RecoveryBridge(private val context: Context) {
             rpc.delete()
             log.delete()
             val builder = ProcessBuilder(
-                binary.absolutePath,
+                executable.absolutePath,
                 "--socket", rpc.absolutePath,
                 "--port", "0",
                 "--usbmuxd", qemuSocket

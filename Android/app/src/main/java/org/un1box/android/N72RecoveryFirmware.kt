@@ -5,52 +5,90 @@ import android.system.Os
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 
-/** Keeps the verified N72/7E18 iBSS after the large IPSW is discarded after device import. */
+/**
+ * Retains the dedicated 7E18 Recovery iBSS image.
+ *
+ * Important: this is NOT the iBSS component in the main restore IPSW's BuildManifest.
+ * Older S5L8720 devices use Apple's separate x12222100_Recovery.ipsw image.
+ */
 internal object N72RecoveryFirmware {
     private const val IMAGE_NAME = "n72ap-7E18-iBSS.img3"
-    private const val EXPECTED_SHA1 = N72IbsSExtractor.EXPECTED_SHA1
+    private const val EXPECTED_SHA1 = "6e4a1edc0316d03eb22da79c4690f9c9144bbf2b"
+    private const val EXPECTED_SIZE = 67_770L
+    private const val RECOVERY_IMAGE_URL =
+        "https://secure-appldnld.apple.com/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
 
     fun imageFile(context: Context): File =
         File(File(context.filesDir, "recovery-firmware"), IMAGE_NAME)
 
+    @Suppress("UNUSED_PARAMETER")
     fun stage(context: Context, ipsw: File): File {
-        val extracted = N72IbsSExtractor.extract(ipsw, File(context.cacheDir, "recovery-ibss-stage"))
         val target = imageFile(context)
         val directory = target.parentFile ?: error("Recovery firmware directory is unavailable")
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create Recovery firmware directory" }
         val temporary = File.createTempFile("n72-ibss-", ".tmp", directory)
+        var connection: HttpURLConnection? = null
         try {
-            FileInputStream(extracted.file).use { input ->
+            connection = (URL(RECOVERY_IMAGE_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Un1box/RecoveryFirmware")
+            }
+            check(connection.responseCode == HttpURLConnection.HTTP_OK) {
+                "Apple Recovery firmware download failed (HTTP ${connection.responseCode})"
+            }
+            val digest = MessageDigest.getInstance("SHA-1")
+            var total = 0L
+            connection.inputStream.use { input ->
                 FileOutputStream(temporary).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= EXPECTED_SIZE) { "Apple Recovery image is larger than the verified 7E18 image" }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
                     output.fd.sync()
                 }
             }
-            check(sha1(temporary) == EXPECTED_SHA1) { "Staged N72 iBSS failed its SHA-1 check" }
+            val sha1 = digest.digest().joinToString("") { "%02x".format(it) }
+            check(total == EXPECTED_SIZE && sha1 == EXPECTED_SHA1) {
+                "Downloaded Recovery iBSS is not the verified N72/7E18 image (size or SHA-1 mismatch)"
+            }
             Os.rename(temporary.absolutePath, target.absolutePath)
-            check(target.isFile && sha1(target) == EXPECTED_SHA1) { "Published N72 iBSS failed verification" }
+            check(target.isFile && target.length() == EXPECTED_SIZE && sha1(target) == EXPECTED_SHA1) {
+                "Published N72 Recovery iBSS failed verification"
+            }
             return target
         } finally {
+            connection?.disconnect()
             temporary.delete()
-            extracted.file.delete()
         }
     }
 
     fun requireAvailable(context: Context): File {
         val file = imageFile(context)
-        check(file.isFile && file.length() in 1..(32L * 1024L * 1024L)) {
-            "The verified N72/7E18 iBSS has not been retained yet. Re-import the iPod touch 2G iOS 3.1.3 (7E18) firmware once."
+        check(file.isFile && file.length() == EXPECTED_SIZE) {
+            "The verified N72/7E18 Recovery iBSS has not been retained yet. Connect to the internet and retry Recovery."
         }
-        check(sha1(file) == EXPECTED_SHA1) { "The retained N72 iBSS failed its SHA-1 check; re-import the verified IPSW." }
+        check(sha1(file) == EXPECTED_SHA1) {
+            "The retained N72 Recovery iBSS failed its SHA-1 check; retry Recovery to download it again."
+        }
         return file
     }
 
     private fun sha1(file: File): String {
         val digest = MessageDigest.getInstance("SHA-1")
         FileInputStream(file).use { input ->
-            val buffer = ByteArray(64 * 1024)
+            val buffer = ByteArray(16 * 1024)
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break

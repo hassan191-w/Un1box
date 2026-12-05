@@ -19,8 +19,14 @@ internal object N72RecoveryFirmware {
     private const val IMAGE_NAME = "n72ap-7E18-iBSS.img3"
     private const val EXPECTED_SHA1 = "6e4a1edc0316d03eb22da79c4690f9c9144bbf2b"
     private const val EXPECTED_SIZE = 67_770L
-    private const val RECOVERY_IMAGE_URL =
-        "https://appldnld.apple.com.edgesuite.net/content.info.apple.com/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
+    private const val RECOVERY_IMAGE_PATH =
+        "/content.info.apple.com/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
+    // Apple’s historical firmware CDN endpoint is HTTP-only; also try the current
+    // Apple download hostname in case the legacy Akamai alias does not resolve.
+    private val RECOVERY_IMAGE_URLS = listOf(
+        "http://appldnld.apple.com.edgesuite.net" + RECOVERY_IMAGE_PATH,
+        "http://appldnld.apple.com" + RECOVERY_IMAGE_PATH
+    )
 
     fun imageFile(context: Context): File =
         File(File(context.filesDir, "recovery-firmware"), IMAGE_NAME)
@@ -32,15 +38,29 @@ internal object N72RecoveryFirmware {
         val temporary = File.createTempFile("n72-ibss-", ".tmp", directory)
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL(RECOVERY_IMAGE_URL).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Un1box/RecoveryFirmware")
+            var lastFailure: Throwable? = null
+            for (candidate in RECOVERY_IMAGE_URLS) {
+                try {
+                    connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 15_000
+                        readTimeout = 20_000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Un1box/RecoveryFirmware")
+                    }
+                    val response = connection.responseCode
+                    check(response == HttpURLConnection.HTTP_OK) {
+                        "Apple Recovery firmware server returned HTTP $response"
+                    }
+                    break
+                } catch (failure: Throwable) {
+                    connection?.disconnect()
+                    connection = null
+                    lastFailure = failure
+                }
             }
-            check(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "Apple Recovery firmware download failed (HTTP ${connection.responseCode})"
+            check(connection != null) {
+                "Could not resolve or connect to Apple's Recovery firmware servers. Check internet/DNS and retry. " + (lastFailure?.message.orEmpty())
             }
             val digest = MessageDigest.getInstance("SHA-1")
             var total = 0L

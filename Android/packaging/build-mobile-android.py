@@ -5,8 +5,9 @@ Outputs (OUTPUT/arm64-v8a), both static, stripped PIE executables named so the
 APK carries them as native libraries and the app can exec them from
 nativeLibraryDir (which requires extracted native libs):
 
-  libusbmuxd_qemu.so   usbmuxd-qemu daemon (samhenrigold/usbmuxd QEMU backend)
-  liblt_appservice.so  Android/native-services/lt_appservice.c
+  libusbmuxd_qemu.so       usbmuxd-qemu daemon (samhenrigold/usbmuxd QEMU backend)
+  liblt_appservice.so      Android/native-services/lt_appservice.c
+  libusb_recovery_bridge.so Android/native-services/recovery (TCPUSB/RPC bridge)
 
 Every source is hash-pinned by build-support/dependencies.json (the daemon by
 git revision). OpenSSL, libusb, libplist, libimobiledevice-glue, libusbmuxd,

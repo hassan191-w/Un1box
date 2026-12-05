@@ -1,6 +1,7 @@
 #pragma once
 
-#include <algorithm>\n#include <cstddef>
+#include <algorithm>
+#include <cstddef>
 #include <string>
 
 namespace lt {
@@ -14,7 +15,7 @@ inline bool boot_mode_requires_ibss(const std::string &mode)
 inline bool prepare_n72_secure_rom_nor(std::string &nor)
 {
     constexpr std::size_t image_begin = 0x8000;
-    constexpr size_t image_end = 0xfc000;
+    constexpr std::size_t image_end = 0xfc000;
     if (nor.size() < image_end)
         return false;
     std::fill(nor.begin() + image_begin, nor.begin() + image_end, static_cast<char>(0xff));

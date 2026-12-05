@@ -216,15 +216,15 @@ class EngineService : Service() {
             if (stopping.get()) return Bundle().apply {
                 putString("state", "stopping"); putString("error", "This worker is disposing; recovery and Start require a fresh worker.")
             }
-            if (!started.tryConsume()) return status().apply {
-                putString("error", "Start and recovery require a fresh unused guest worker. Stop this worker first.")
-            }
             val libraryRoot = File(filesDir, "library").absolutePath
-            sessionRecord = recordId
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
                 return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
             }
+            if (!started.tryConsume()) return status().apply {
+                putString("error", "Start and recovery require a fresh unused guest worker. Stop this worker first.")
+            }
+            sessionRecord = recordId
             deviceName = row?.getOrNull(1) ?: ""
             foreground()
             // Before the engine starts: its USB controller dials the bridge when the guest brings the port up.

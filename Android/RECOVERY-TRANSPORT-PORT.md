@@ -105,3 +105,18 @@ Safe integration choices are: (A) implement an Android-native service with a TCP
 
 Important QEMU detail: IT_USB_TCP accepts either host:port or an absolute Unix socket path. In this revision QEMU is the client. The current Android path sets IT_USB_TCP to qemu.sock, which is correct for the existing usbmuxd-QEMU daemon, but it is not the upstream TCPUSB recovery listener unless that listener is deliberately implemented on that socket with the exact 6-byte TCPUSB framing.
 
+
+
+## Newly verified protocol conformance blocker (2026-12-05)
+
+The pinned engine's canonical `docs/tcp-usb-protocol.md` is authoritative and corrects an earlier shorthand in this note: the TCPUSB frame header is **5 bytes**, not 6: packed `addr:u8, ep:u8, flags:u8, length:i16-le`. The Python reference `tcp_usb.py` uses `struct.Struct('<BBBh')`, which is also 5 bytes.
+
+More importantly, the checked-in `contrib/ipod-restore/tcp_usb.py` / `usb_recovery_bridge.py` do not visibly implement the canonical handshake/event sequence:
+- Protocol spec requires first exchange: IN request on endpoint `0x7f`, hello flag, length >= 12; validate magic `0x42535554`, version 1, and max transaction.
+- Required sequence is `hello -> reset -> guest programs DCFG/EP0 -> enumdone -> SETUP on EP0`.
+- The Python helper's `device_descriptor(reset=True)` sends reset and then starts descriptor requests; it does not issue hello or enumdone.
+- Its control helper directly sends SETUP/data/status packets, but does not signal enumdone as a distinct event before EP0 setup.
+
+Therefore, do not copy that Python helper literally as the Android implementation and do not call its apparent validation proof a full conformance proof against the canonical current protocol without reconciling this discrepancy. The N72 research note records a successful private run, but this source-level mismatch means the precise helper/version/test path must be recovered before claiming the same behavior can be reproduced on Android.
+
+Implementation acceptance tests must cover: 5-byte framing and signed little-endian length; mandatory hello and strict validation; NAK (-2) retry; fatal NODEV (-1) and surfaced STALL (-3); reset then enumdone ordering; SET_ADDRESS reflected in reply addr; 32767-byte ceiling; short OUT/ZLP semantics; partial IN semantics; TCP_NODELAY; and a real-ROM DFU -> matching-build iBSS -> Recovery PID/mode transition. Keep this as a hard gate before wiring the new service into EngineService.

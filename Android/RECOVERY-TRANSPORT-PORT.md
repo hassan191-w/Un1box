@@ -475,3 +475,15 @@ The previous `recovery` boot-mode value selected the same SecureROM/USB-attached
 - A contract regression test asserts that normal and DFU may start without iBSS, while Recovery may not.
 
 This deliberately does **not** claim Recovery is implemented. The remaining implementation is a firmware-aware iBSS extractor for the selected 7E18 IPSW plus a DFU uploader using the pinned libirecovery transfer semantics, followed by descriptor-confirmed PID 0x1281 / iBoot identity validation. DFU remains the only non-normal boot path currently allowed to start.
+
+## DFU-to-Recovery implementation pass (2026-12-05)
+
+The boot path now prepares a private N72 NOR pair for non-normal boot modes. It preserves the NOR data outside the upstream-proven image range and fills only `[0x8000, 0xfc000)` with `0xff`, matching the reference runner's SecureROM DFU setup. The writable NOR copy is separate from the normal device state, so the temporary boot mode does not overwrite the device's ordinary NOR state. A portable contract test checks both blanked bytes and the preserved boundary bytes.
+
+Recovery now has a firmware-specific path:
+- `N72IbsSExtractor` reads the selected BuildIdentity from the IPSW's `BuildManifest.plist`; it does not guess the iBSS filename.
+- It requires board `n72ap`, product `iPod2,1`, iOS `3.1.3`, build `7E18`, and the pinned iBSS SHA-1 `6e4a1edc0316d03eb22da79c4690f9c9144bbf2b`.
+- The Android build now compiles the pinned upstream libirecovery revision `93c117c29b1f6669bc4ceca8b84e1df06449fe33` as a private ARM64 executable. Only its USB transport boundary is patched to use the existing owner-only Recovery RPC socket; the upstream iBSS upload and DFU packet/CRC logic remain intact.
+- On a Recovery request, the worker starts QEMU on the SecureROM path, queries the attached guest and checks CPID `0x8720` / product `iPod2,1` / DFU, uploads the extracted iBSS with `irecovery -f`, then waits for and checks the Recovery re-enumeration.
+
+The APK workflow stages and validates `libirecovery_qemu.so` alongside the bridge. This is implementation and automated-build work, **not yet a claim of a successful runtime transition**: the next acceptance evidence must show the actual guest's DFU query, successful 7E18 upload, and subsequent PID `0x1281` / Recovery query. Until that run completes, treat the sequence as implemented but runtime-unverified.

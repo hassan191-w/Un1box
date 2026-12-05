@@ -13,7 +13,6 @@ trap 'rm -f "$WIRE_OUT" "$IO_OUT" "$USB_OUT" "$BRIDGE_OBJ" "$RPC_OUT"' EXIT HUP 
     "$ROOT/tests/recovery_io_test.c" -o "$IO_OUT"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -pthread \
     "$ROOT/recovery_tcpusb.c" "$ROOT/tests/recovery_tcpusb_test.c" -o "$USB_OUT"
-"$RPC_OUT"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -pthread \
     -I"$ROOT" -c "$ROOT/recovery_bridge.c" -o "$BRIDGE_OBJ"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic -pthread \
@@ -21,3 +20,4 @@ trap 'rm -f "$WIRE_OUT" "$IO_OUT" "$USB_OUT" "$BRIDGE_OBJ" "$RPC_OUT"' EXIT HUP 
 "$WIRE_OUT"
 "$IO_OUT"
 "$USB_OUT"
+"$RPC_OUT"

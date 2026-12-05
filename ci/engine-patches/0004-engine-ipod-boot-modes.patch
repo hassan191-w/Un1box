@@ -29,7 +29,7 @@ diff --git a/hw/arm/ipod_touch_2g.c b/hw/arm/ipod_touch_2g.c
 index 0000000000..2222222222 100644
 --- a/hw/arm/ipod_touch_2g.c
 +++ b/hw/arm/ipod_touch_2g.c
-@@ -2420,6 +2420,56 @@ void ipod_touch_press_button(IPodTouchButton button, bool down)
+@@ -2420,6 +2425,56 @@ void ipod_touch_press_button(IPodTouchButton button, bool down)
  	ipod_touch_key_event(s_kbd_mt, down ? base : (base | KEY_UP));
  }
  
@@ -86,7 +86,7 @@ index 0000000000..2222222222 100644
  static void ipod_touch_powerdown_tick(void *opaque)
  {
  	IPodTouchMachineState *nms = opaque;
-@@ -2836,6 +2885,18 @@ static void ipod_touch_machine_init(MachineState *machine)
+@@ -2836,6 +2891,18 @@ static void ipod_touch_machine_init(MachineState *machine)
      MemoryRegion *sysmem;
      AddressSpace *nsas;
      ARMCPU *cpu;
@@ -105,7 +105,7 @@ index 0000000000..2222222222 100644
  
      if (!ipod_touch_time_env_alias(nms, &error_fatal) ||
          !ipod_touch_bt_env_aliases(nms, &error_fatal)) {
-@@ -3412,7 +3472,13 @@ static void ipod_touch_machine_init(MachineState *machine)
+@@ -3412,7 +3479,13 @@ static void ipod_touch_machine_init(MachineState *machine)
      s_kbd_nms = nms;
      s_kbd_mt = spi4_state->mt;
      s_ap_machine = nms;

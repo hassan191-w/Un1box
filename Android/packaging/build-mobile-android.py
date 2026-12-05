@@ -304,7 +304,8 @@ def main():
         raise RuntimeError('Unexpected libirecovery source revision')
     patched_source = irecovery_source / 'src/libirecovery.c'
     if 'UN1BOX_QEMU_TRANSPORT_V1' not in patched_source.read_text():
-        run(['python3', RECOVERY / 'patch-libirecovery.py', patched_source, RECOVERY / 'irecovery_transport.inc'], build)
+        run(['python3', RECOVERY / 'patch-libirecovery.py', patched_source,
+                 RECOVERY / 'irecovery_transport.inc', irecovery_source / 'tools/irecovery.c'], build)
     irecovery_pc = subprocess.check_output(
         ['pkg-config', '--static', '--cflags', '--libs', 'libusb-1.0', 'libimobiledevice-glue-1.0'],
         env=env, text=True).split()

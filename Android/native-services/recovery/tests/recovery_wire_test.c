@@ -27,6 +27,27 @@ static void test_tcpusb_header(void)
     assert(urw_tcpusb_decode(&out, bytes) != 0);
 }
 
+static void test_tcpusb_hello(void)
+{
+    uint8_t hello[URW_TCPUSB_HELLO_SIZE] = {0};
+    uint32_t maximum = 0;
+    urw_put_le32(hello, URW_TCPUSB_HELLO_MAGIC);
+    urw_put_le16(hello + 4, URW_TCPUSB_PROTOCOL_VERSION);
+    urw_put_le16(hello + 6, 0);
+    urw_put_le32(hello + 8, URW_MAX_TCPUSB_TRANSFER);
+    assert(urw_tcpusb_hello_decode(hello, sizeof(hello), &maximum) == 0);
+    assert(maximum == URW_MAX_TCPUSB_TRANSFER);
+    assert(urw_tcpusb_hello_decode(hello, sizeof(hello) - 1, &maximum) != 0);
+    urw_put_le32(hello, 0);
+    assert(urw_tcpusb_hello_decode(hello, sizeof(hello), &maximum) != 0);
+    urw_put_le32(hello, URW_TCPUSB_HELLO_MAGIC);
+    urw_put_le16(hello + 4, 2);
+    assert(urw_tcpusb_hello_decode(hello, sizeof(hello), &maximum) != 0);
+    urw_put_le16(hello + 4, URW_TCPUSB_PROTOCOL_VERSION);
+    urw_put_le32(hello + 8, URW_MAX_TCPUSB_TRANSFER + 1u);
+    assert(urw_tcpusb_hello_decode(hello, sizeof(hello), &maximum) != 0);
+}
+
 static void test_rpc_headers(void)
 {
     uint8_t bytes[URW_RPC_HEADER_SIZE];
@@ -61,6 +82,7 @@ static void test_transfer_headers(void)
 int main(void)
 {
     test_tcpusb_header();
+    test_tcpusb_hello();
     test_rpc_headers();
     test_transfer_headers();
     puts("recovery wire-format tests passed");

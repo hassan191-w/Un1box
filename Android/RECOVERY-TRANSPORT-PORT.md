@@ -324,3 +324,40 @@ The current generic `usb.start()` runs before `Native.start()` for every mode. A
 - The Recovery -> restore-kernel handoff is verified separately and does not claim a full restore unless restore ramdisk and subsequent stages are actually reached.
 
 This is a source-level lifecycle audit and integration specification only. No Kotlin, JNI, C/C++ bridge, build recipe, APK, or UI behavior was changed in this commit.
+
+## Pinned libirecovery adapter audit (2026-12-05)
+
+The pinned libirecovery source revision `93c117c29b1f6669bc4ceca8b84e1df06449fe33`
+already contains the device-table entry for `iPod2,1` / `n72ap` / CPID
+`0x8720`. Do not add a duplicate device identity entry as part of the Android
+port.
+
+The reference socket adapter deliberately sets `client->handle` to a non-NULL
+sentinel so upstream `check_context()` accepts the socket-backed client. Its
+`irecv_cleanup()` patch must clear that sentinel before the original cleanup
+body reaches `libusb_release_interface()` or `libusb_close()`. The checked-in
+reference patch does include this cleanup hook. Preserve it and add a regression
+test that repeatedly opens/closes a socket-backed client, including ECID mismatch
+and event-poll removal paths; removing the cleanup hook would pass an invalid
+sentinel to libusb.
+
+The adapter's `qopen()` returns directly from the patched
+`irecv_open_with_ecid()`, so it intentionally bypasses upstream's normal
+libusb open/configuration/interface/nonce setup sequence. The bridge's initial
+`connect()` path must therefore complete descriptor/configuration setup before
+the RPC query returns. The Android port must preserve this ordering and test
+that DFU and Recovery clients can issue their first control/bulk transfer
+immediately after open.
+
+The reference adapter currently uses native integer memory copies for RPC
+headers and control/bulk payload fields. This happens to match the little-endian
+Android arm64 ABI, but it is not a portable wire-format implementation. The
+Android port should use explicit little-endian encode/decode helpers, retry
+`EINTR`, suppress `SIGPIPE` (or use `MSG_NOSIGNAL` where available), and
+distinguish EOF from timeout. It should also include the proper time header
+explicitly for `struct timeval`, rather than relying on transitive platform
+includes.
+
+These are source-level audit findings only. The adapter has not been compiled
+with the Android NDK in this repository, and no APK or device-mode transition
+has been tested.

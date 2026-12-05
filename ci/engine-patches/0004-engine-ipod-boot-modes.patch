@@ -113,7 +113,7 @@ index 0000000000..2222222222 100644
 +        nms->direct_llb[0] = '\0';
 +    }
      ipod_touch_audio_env_alias(nms);
-@@ -3412,7 +3484,13 @@ static void ipod_touch_machine_init(MachineState *machine)
+@@ -3412,6 +3484,13 @@ static void ipod_touch_machine_init(MachineState *machine)
      s_kbd_nms = nms;
      s_kbd_mt = spi4_state->mt;
      s_ap_machine = nms;

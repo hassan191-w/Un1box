@@ -73,3 +73,12 @@ the matching 7E18 recovery firmware and its hash recorded in the test report.
 - No end-to-end DFU descriptor or iBSS-to-Recovery transition has yet been validated on Android.
 
 This document is a porting contract and test checklist, not a claim of working Recovery/DFU.
+
+## Additional integration findings (2026-12-05)
+
+- QEMU's ipod_touch_usb_otg.c reads IT_USB_TCP as host:port and is the TCP client. Its fallback port is 1235, while the reference Python bridge listens on 23592 by default. Android must set an explicit matching endpoint (for example 127.0.0.1:23592) before QEMU initializes; relying on either default will leave the endpoints mismatched.
+- The Android worker currently starts UsbBridge.start() before Native.start(). That method sets IT_USB_TCP to a Unix socket path consumed by the existing usbmuxd QEMU backend. A Recovery bridge must choose a different endpoint and process lifecycle deliberately; simply starting both listeners or overwriting the environment after QEMU starts is not sufficient.
+- UsbBridge.kt already provides useful lifecycle patterns: private per-worker directories, owner-only sockets, stale-child cleanup, a bounded readiness wait, and child termination. A new bridge should follow these protections without retiring the existing usbmuxd daemon until a real descriptor-based handoff is implemented.
+- The existing Android dependency build uses NDK API 29 and validates packaged executables as AArch64 Android PIEs. The upstream libirecovery-qemu/build.sh is macOS-specific (-dynamiclib, .dylib, Apple linker flags) and cannot be copied into the Android recipe unchanged. Its source pin and transport patch are useful inputs, but the build recipe and ABI/link checks must be ported.
+
+These findings are source inspections only. No Android bridge binary, libirecovery binary, APK, or device-mode transition has been built or tested by this change.

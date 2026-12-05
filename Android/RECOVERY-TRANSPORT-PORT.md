@@ -160,3 +160,50 @@ A direct read of the exact pinned daemon source `samhenrigold/usbmuxd/src/usb-qe
 - This avoids changing usbmuxd to adopt an already-connected descriptor and avoids a TCP-to-Unix adapter. It does require a mode-aware Android `UsbBridge` configuration that selects the daemon's TCP listener for the recovery session, while the normal session retains its current Unix socket behavior.
 - Port allocation must be collision-safe per worker. Reserve/select distinct loopback ports, start both listeners, verify readiness, then set `IT_USB_TCP` and call `Native.start`. The Recovery bridge owns the first listener and RPC socket; usbmuxd owns the second listener. On shutdown, stop both child processes and remove only that worker's private socket/run directory.
 - This correction supersedes the earlier concern that the Android daemon might only accept a Unix socket. The reference bridge's TCP handoff model is compatible with the pinned daemon's TCP listener at the transport level. The Android Recovery bridge and the libirecovery NDK build are still unimplemented and untested.
+
+## Reference bridge audit: connection ownership, RPC serialization, and Android port plan (2026-12-05)
+
+Audited the pinned upstream `usb_recovery_bridge.py`, `tcp_usb.py`, and `libirecovery-qemu/transport.inc` at qemu-ios commit `1955aea6930119c34b968c0596dc3cd72d67e839`.
+
+### What the reference actually does
+
+- QEMU opens one TCP connection to the bridge's TCPUSB listener. The bridge owns that accepted socket while libirecovery RPC requests are served over a separate Unix-domain listener.
+- RPC operation 1 reads the real device descriptor and PID; it does not invent a mode. It re-enumerates after a reset or PID change and returns the real serial string.
+- Operations 2 and 3 issue USB control and bulk/interrupt transactions through the same TCPUSB connection; operation 4 issues the bus reset.
+- Once PID is in `0x1290..0x12af`, the bridge opens a TCP connection to usbmuxd's QEMU listener and starts a bidirectional relay between that socket and the already-accepted QEMU TCPUSB socket. The bridge then stops accepting libirecovery ownership of that guest link.
+- The Unix RPC endpoint remains separate from both TCP endpoints. It is not the QEMU TCPUSB socket and not usbmuxd's client-facing mux socket.
+- The Python reference serializes all RPC operations with one lock. This is important: two concurrent libirecovery calls must not interleave frames on the one QEMU TCPUSB stream.
+
+### Porting issues found; do not copy the Python source blindly
+
+- The reference server's accepted TCPUSB connection has a 5-second socket timeout during USB operations; the relay explicitly clears the timeout before selector-based forwarding. Android port must preserve this transition and must close both ends on EOF/error.
+- The reference's Unix RPC handler reads the 8-byte request header and caps total request size at 1 MiB. Android should validate the operation-specific minimum and exact payload shape before decoding fields: op 1 and op 4 require zero payload; op 2 requires at least 12 bytes and a bounded OUT body; op 3 requires at least 12 bytes and a bounded OUT body. Reject truncated and oversized requests without reading past the supplied payload.
+- The reference op 2 and op 3 unpack fixed headers from the first 12 bytes; a hardened Android implementation must explicitly check payload length before unpacking. It must also cap reply sizes, use explicit little-endian integer helpers, handle partial socket reads/writes, and return a signed result plus response length.
+- The Python listener sets a 3-second timeout on its TCP accept socket. Its `connect()` loop does not visibly catch `socket.timeout` around `accept()`; this is a reference robustness issue. The Android implementation should use a deadline-based accept loop that retries timeout until the full connection deadline expires.
+- The bridge hands off based on actual descriptor PID in the restore-kernel range, not on a timer, requested UI mode, or guessed state. Preserve this invariant.
+- The TCPUSB connection is a framed transaction protocol until handoff. After handoff, it becomes an opaque byte stream between QEMU and usbmuxd. The relay must not parse, buffer, or rewrite frames once ownership transfers.
+- Since the Android app does not currently establish a Python runtime for this service, the APK implementation should be native (C/C++ or another already-supported runtime) rather than assuming the upstream Python script can be launched.
+
+### Concrete Android process/socket topology
+
+Use distinct per-worker endpoints and explicit readiness checks:
+
+1. Recovery bridge TCPUSB listener: loopback, worker-selected port (reference default 23592).
+2. Recovery bridge RPC listener: private Unix socket, owner-only permissions; publish as `IRECV_QEMU_SOCKET`.
+3. usbmuxd QEMU TCP listener: loopback, a different worker-selected port (e.g. 23593); publish as `USBMUXD_QEMU_ADDR`.
+4. Set `IT_USB_TCP` to the Recovery bridge TCPUSB listener before `Native.start`.
+5. Start both services and verify both listeners are ready before QEMU initializes. Keep the existing normal-mode Unix-socket path unchanged.
+6. Recovery bridge owns the QEMU-facing TCPUSB accepted socket and the RPC listener. usbmuxd owns its TCP listener. During handoff, the bridge connects to usbmuxd, then relays both directions until either side closes.
+7. On startup failure, stop only children started by this worker and remove only its private RPC socket/run directory. On normal shutdown, stop the recovery bridge and usbmuxd under the existing worker ownership model.
+
+### Required implementation tests before enabling Recovery in EngineService
+
+- RPC framing: split headers/payloads across multiple writes; short reads; early EOF; zero-length payload; malformed operation; signed negative result.
+- Bounds: request over 1 MiB; short op 2/op 3 header; inconsistent OUT payload length; IN reply over capacity; negative or over-limit transfer size.
+- Serialization: two concurrent RPC clients cannot interleave TCPUSB frames.
+- TCPUSB: 5-byte header, signed little-endian status, hello/version negotiation, NAK retry, NODEV, STALL, address updates, reset then enumdone, 32767-byte transfer ceiling.
+- Enumeration: genuine n72ap SecureROM DFU descriptor, upload only the matching 7E18 iBSS for the target profile, then confirm actual Recovery PID and iBoot identity.
+- Handoff: confirm the same live QEMU connection is relayed byte-for-byte to usbmuxd; verify bidirectional traffic, EOF, cancellation, and no second reader on the guest stream.
+- Lifecycle: startup readiness, port collision, process death, worker stop, stale socket cleanup, and a fresh subsequent boot.
+
+The reference code proves the transport design, but it does not prove that the Android port is implemented or that the target 7E18 iBSS has booted. Do not enable the production non-normal-mode path until the bridge, NDK libirecovery build, and integration tests exist.

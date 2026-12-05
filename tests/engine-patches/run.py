@@ -28,6 +28,8 @@ def main():
     boot_modes = (ROOT / 'ci/engine-patches/0004-engine-ipod-boot-modes.patch').read_text()
     assert 'if (nms->boot_mode != IT_BOOT_NORMAL)' in boot_modes, \
         'Recovery and DFU must both bypass the direct-iBoot shortcut'
+    assert 'boot_mode_timer' not in boot_modes and 'ipod_touch_press_button' not in boot_modes, \
+        'boot modes must use real user button input, not synthetic timed presses'
     print('workflow defaults and guest serial agree')
     if args.engine:
         with tempfile.TemporaryDirectory() as temp:

@@ -189,6 +189,144 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
     return 0;
 }
 
+
+static int urw_utf16le_to_utf8(const uint8_t *input, size_t input_length,
+                               char *output, size_t output_capacity)
+{
+    size_t in = 0, out = 0;
+    if (!input || !output || !output_capacity || (input_length & 1u))
+        return URW_TCPUSB_IO_ERROR;
+    while (in + 1 < input_length) {
+        uint32_t cp = urw_get_le16(input + in);
+        in += 2;
+        if (cp >= 0xd800 && cp <= 0xdbff) {
+            if (in + 1 >= input_length)
+                return URW_TCPUSB_IO_ERROR;
+            uint32_t low = urw_get_le16(input + in);
+            if (low < 0xdc00 || low > 0xdfff)
+                return URW_TCPUSB_IO_ERROR;
+            in += 2;
+            cp = 0x10000 + (((cp - 0xd800) << 10) | (low - 0xdc00));
+        } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+            return URW_TCPUSB_IO_ERROR;
+        }
+        uint8_t encoded[4];
+        size_t n;
+        if (cp < 0x80) {
+            encoded[0] = (uint8_t)cp; n = 1;
+        } else if (cp < 0x800) {
+            encoded[0] = (uint8_t)(0xc0 | (cp >> 6));
+            encoded[1] = (uint8_t)(0x80 | (cp & 0x3f)); n = 2;
+        } else if (cp < 0x10000) {
+            encoded[0] = (uint8_t)(0xe0 | (cp >> 12));
+            encoded[1] = (uint8_t)(0x80 | ((cp >> 6) & 0x3f));
+            encoded[2] = (uint8_t)(0x80 | (cp & 0x3f)); n = 3;
+        } else {
+            encoded[0] = (uint8_t)(0xf0 | (cp >> 18));
+            encoded[1] = (uint8_t)(0x80 | ((cp >> 12) & 0x3f));
+            encoded[2] = (uint8_t)(0x80 | ((cp >> 6) & 0x3f));
+            encoded[3] = (uint8_t)(0x80 | (cp & 0x3f)); n = 4;
+        }
+        if (out + n >= output_capacity)
+            return URW_TCPUSB_IO_ERROR;
+        memcpy(output + out, encoded, n);
+        out += n;
+    }
+    output[out] = '\\0';
+    return (int)out;
+}
+
+int urw_tcpusb_device_descriptor(struct urw_tcpusb *usb,
+                                 uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE],
+                                 uint32_t timeout_ms)
+{
+    size_t received = 0;
+    int rc = urw_tcpusb_control(usb, 0x80, 6, 0x0100, 0, descriptor,
+                                URW_USB_DEVICE_DESCRIPTOR_SIZE, timeout_ms, &received);
+    if (rc != 0 || received != URW_USB_DEVICE_DESCRIPTOR_SIZE ||
+        descriptor[0] != URW_USB_DEVICE_DESCRIPTOR_SIZE || descriptor[1] != 1)
+        return URW_TCPUSB_IO_ERROR;
+    return 0;
+}
+
+int urw_tcpusb_configure(struct urw_tcpusb *usb,
+                         const uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE],
+                         struct urw_usb_device_info *info, uint32_t timeout_ms)
+{
+    uint8_t config_header[9];
+    uint8_t config[URW_USB_CONFIG_DESCRIPTOR_MAX];
+    uint8_t serial_descriptor[255];
+    size_t received = 0;
+    int rc;
+    if (!usb || !descriptor || !info)
+        return URW_TCPUSB_IO_ERROR;
+    memset(info, 0, sizeof(*info));
+    memcpy(info->descriptor, descriptor, URW_USB_DEVICE_DESCRIPTOR_SIZE);
+    info->product_id = urw_get_le16(descriptor + 10);
+
+    rc = urw_tcpusb_control(usb, 0x00, 5, 1, 0, NULL, 0, timeout_ms, &received);
+    if (rc != 0)
+        return rc;
+    rc = urw_tcpusb_control(usb, 0x80, 6, 0x0200, 0, config_header,
+                            sizeof(config_header), timeout_ms, &received);
+    if (rc != 0 || received != sizeof(config_header) ||
+        config_header[0] < sizeof(config_header) || config_header[1] != 2)
+        return URW_TCPUSB_IO_ERROR;
+    uint16_t total = urw_get_le16(config_header + 2);
+    if (total < sizeof(config_header) || total > sizeof(config))
+        return URW_TCPUSB_IO_ERROR;
+    rc = urw_tcpusb_control(usb, 0x80, 6, 0x0200, 0, config, total,
+                            timeout_ms, &received);
+    if (rc != 0 || received != total || config[1] != 2 || config[5] == 0)
+        return URW_TCPUSB_IO_ERROR;
+    rc = urw_tcpusb_control(usb, 0x00, 9, config[5], 0, NULL, 0,
+                            timeout_ms, &received);
+    if (rc != 0)
+        return rc;
+
+    if (descriptor[16] != 0) {
+        rc = urw_tcpusb_control(usb, 0x80, 6,
+                                (uint16_t)(0x0300u | descriptor[16]), 0x0409,
+                                serial_descriptor, sizeof(serial_descriptor),
+                                timeout_ms, &received);
+        if (rc != 0 || received < 2 || serial_descriptor[1] != 3 ||
+            serial_descriptor[0] > received || serial_descriptor[0] < 2 ||
+            (serial_descriptor[0] & 1u))
+            return URW_TCPUSB_IO_ERROR;
+        rc = urw_utf16le_to_utf8(serial_descriptor + 2,
+                                 serial_descriptor[0] - 2,
+                                 info->serial, sizeof(info->serial));
+        if (rc < 0)
+            return rc;
+    }
+    return 0;
+}
+
+int urw_tcpusb_start_device(struct urw_tcpusb *usb,
+                            struct urw_usb_device_info *info, uint32_t timeout_ms)
+{
+    uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE];
+    int rc = urw_tcpusb_hello(usb, timeout_ms);
+    if (rc != 0)
+        return rc;
+    rc = urw_tcpusb_reset(usb, timeout_ms);
+    if (rc != 0)
+        return rc;
+    struct timespec settle = { .tv_sec = 0, .tv_nsec = 50000000L };
+    while (nanosleep(&settle, &settle) != 0 && errno == EINTR) {
+    }
+    rc = urw_tcpusb_enumdone(usb, timeout_ms);
+    if (rc != 0)
+        return rc;
+    settle.tv_sec = 0; settle.tv_nsec = 50000000L;
+    while (nanosleep(&settle, &settle) != 0 && errno == EINTR) {
+    }
+    rc = urw_tcpusb_device_descriptor(usb, descriptor, timeout_ms);
+    if (rc != 0)
+        return rc;
+    return urw_tcpusb_configure(usb, descriptor, info, timeout_ms);
+}
+
 int urw_tcpusb_reset(struct urw_tcpusb *usb, uint32_t timeout_ms)
 {
     size_t count = 0;

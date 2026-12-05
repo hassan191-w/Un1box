@@ -26,12 +26,18 @@ diff --git a/hw/arm/ipod_touch_2g.c b/hw/arm/ipod_touch_2g.c
 index 0000000000..2222222222 100644
 --- a/hw/arm/ipod_touch_2g.c
 +++ b/hw/arm/ipod_touch_2g.c
-@@ -1144,6 +1144,13 @@ static void ipod_touch_cpu_reset(void *opaque)
-+static void ipod_touch_boot_mode_release_power(void *opaque);
+@@ -1134,6 +1134,11 @@
+         ipod_touch_stage_ramdisk(nms);
+     }
+ }
+ 
++static void ipod_touch_boot_mode_release_power(void *opaque)
++{
++    IPodTouchMachineState *nms = opaque;
++    if (nms->boot_mode == 2) ipod_touch_press_button(IPOD_TOUCH_BUTTON_POWER, false);
++}
 +
-     nms->boot_args_format = 0;
-     if (!resume) {
-         /* Across a hibernate the guest's side of these lives on in DRAM. */
+ static void ipod_touch_cpu_reset(void *opaque)
 @@ -1161,6 +1167,17 @@ static void ipod_touch_cpu_reset(void *opaque)
      memory_region_set_enabled(&nms->dram_at_zero, false);
      ipod_touch_load_bootrom(nms);
@@ -85,16 +91,9 @@ index 0000000000..2222222222 100644
                                       ipod_touch_powerdown_tick, nms);
      nms->pwroff_phase = PWROFF_IDLE;
 +    nms->boot_mode_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL,
-+                                        (QEMUTimerCB *)ipod_touch_boot_mode_release_power, nms);
++                                        ipod_touch_boot_mode_release_power, nms);
      qemu_register_powerdown_notifier(&ipod_touch_powerdown_notifier);
  }
-+
-+static void ipod_touch_boot_mode_release_power(void *opaque)
-+{
-+    IPodTouchMachineState *nms = opaque;
-+    if (nms->boot_mode == 2) {
-+        ipod_touch_press_button(IPOD_TOUCH_BUTTON_POWER, false);
-+    }
-+}
+
  -- 
 2.47.1

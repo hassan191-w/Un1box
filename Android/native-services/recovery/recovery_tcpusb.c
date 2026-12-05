@@ -157,7 +157,9 @@ static int urw_tcpusb_zero_stage(struct urw_tcpusb *usb, uint8_t endpoint,
 {
     size_t count = 0;
     int rc = urw_tcpusb_transfer(usb, endpoint, NULL, 0, 0, timeout_ms, &count);
-    return rc == 0 && count == 0 ? 0 : URW_TCPUSB_IO_ERROR;
+    if (rc != 0)
+        return rc;
+    return count == 0 ? 0 : URW_TCPUSB_IO_ERROR;
 }
 
 int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
@@ -182,6 +184,8 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
     urw_put_le16(setup + 6, length);
     rc = urw_tcpusb_transfer(usb, 0, setup, sizeof(setup),
                              URW_TCPUSB_FLAG_SETUP, timeout_ms, &count);
+    if (rc < 0)
+        return rc;
     if (rc != (int)sizeof(setup) || count != sizeof(setup))
         return URW_TCPUSB_IO_ERROR;
 
@@ -206,6 +210,8 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
                 chunk = URW_USB_EP0_PACKET;
             rc = urw_tcpusb_transfer(usb, 0, data + done, chunk, 0,
                                      timeout_ms, &count);
+            if (rc < 0)
+                return rc;
             if (rc != chunk || count != chunk)
                 return URW_TCPUSB_IO_ERROR;
             done += count;
@@ -273,7 +279,9 @@ int urw_tcpusb_device_descriptor(struct urw_tcpusb *usb,
     size_t received = 0;
     int rc = urw_tcpusb_control(usb, 0x80, 6, 0x0100, 0, descriptor,
                                 URW_USB_DEVICE_DESCRIPTOR_SIZE, timeout_ms, &received);
-    if (rc != 0 || received != URW_USB_DEVICE_DESCRIPTOR_SIZE ||
+    if (rc != 0)
+        return rc;
+    if (received != URW_USB_DEVICE_DESCRIPTOR_SIZE ||
         descriptor[0] != URW_USB_DEVICE_DESCRIPTOR_SIZE || descriptor[1] != 1)
         return URW_TCPUSB_IO_ERROR;
     return 0;
@@ -295,7 +303,9 @@ int urw_tcpusb_get_serial(struct urw_tcpusb *usb,
                             (uint16_t)(0x0300u | descriptor[16]), 0x0409,
                             serial_descriptor, sizeof(serial_descriptor),
                             timeout_ms, &received);
-    if (rc != 0 || received < 2 || serial_descriptor[1] != 3 ||
+    if (rc != 0)
+        return rc;
+    if (received < 2 || serial_descriptor[1] != 3 ||
         serial_descriptor[0] > received || serial_descriptor[0] < 2 ||
         (serial_descriptor[0] & 1u))
         return URW_TCPUSB_IO_ERROR;
@@ -386,7 +396,9 @@ int urw_tcpusb_reset(struct urw_tcpusb *usb, uint32_t timeout_ms)
     size_t count = 0;
     int rc = urw_tcpusb_transfer(usb, 0, NULL, 0, URW_TCPUSB_FLAG_RESET,
                                  timeout_ms, &count);
-    if (rc != 0 || count != 0)
+    if (rc != 0)
+        return rc;
+    if (count != 0)
         return URW_TCPUSB_IO_ERROR;
     usb->address = 0;
     return 0;
@@ -397,5 +409,7 @@ int urw_tcpusb_enumdone(struct urw_tcpusb *usb, uint32_t timeout_ms)
     size_t count = 0;
     int rc = urw_tcpusb_transfer(usb, 0, NULL, 0, URW_TCPUSB_FLAG_ENUMDONE,
                                  timeout_ms, &count);
-    return rc == 0 && count == 0 ? 0 : URW_TCPUSB_IO_ERROR;
+    if (rc != 0)
+        return rc;
+    return count == 0 ? 0 : URW_TCPUSB_IO_ERROR;
 }

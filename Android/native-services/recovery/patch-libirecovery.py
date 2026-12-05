@@ -4,10 +4,11 @@ from pathlib import Path
 import re
 import sys
 
-if len(sys.argv) != 3:
-    raise SystemExit("usage: patch-libirecovery.py LIBIRECOVERY_C TRANSPORT_INC")
+if len(sys.argv) != 4:
+    raise SystemExit("usage: patch-libirecovery.py LIBIRECOVERY_C TRANSPORT_INC IRECOVERY_TOOL_C")
 source = Path(sys.argv[1])
 transport = Path(sys.argv[2])
+tool = Path(sys.argv[3])
 s = source.read_text()
 marker = "/* UN1BOX_QEMU_TRANSPORT_V1 */"
 if marker in s:
@@ -38,7 +39,7 @@ for name, body in branches.items():
 source.write_text(s)
 
 # Expose the raw USB PID in query output so the Android worker can distinguish
-# the exact DFU (0x1227) and Recovery (0x1281) enumerations.
+# the DFU and Recovery enumerations.
 tool_source = tool.read_text()
 needle = 'printf("CPID: 0x%04x\\n", devinfo->cpid);'
 if tool_source.count(needle) != 1:

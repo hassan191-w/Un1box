@@ -549,7 +549,42 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun dismissError() { dismissedError = error; error = "" }
     override fun start() = startGuest()
     override fun recover() = startGuest(coldRecovery = true)
-    override fun bootMode(mode: String) = startGuest(bootMode = mode)
+    override fun bootMode(mode: String) {
+        if (mode != "recovery") { startGuest(bootMode = mode); return }
+        val device = selected
+        if (device?.board != "n72ap" || device.build != "7E18") {
+            error = "Automatic Recovery requires the iPod touch 2G with iOS 3.1.3 (7E18)."
+            return
+        }
+        if (runCatching { N72RecoveryFirmware.requireAvailable(this) }.isSuccess) {
+            startGuest(bootMode = mode)
+            return
+        }
+        // Existing installations may predate retained-iBSS support. Reuse the chosen IPSW,
+        // or the app's cached copy, to stage the signed iBSS without re-importing the device.
+        val cached = File(IpswDownload.directory(this), "iPod2,1_3.1.3_7E18_Restore.ipsw")
+        val selectedIpsw = prep.ipswPath.takeIf {
+            prep.ipswFor == "n72ap-7E18" && File(it).isFile
+        }?.let(::File) ?: cached.takeIf { it.isFile }
+        if (selectedIpsw == null) {
+            error = "Recovery needs the signed 7E18 IPSW once to retain its iBSS. Open Prepare, choose the iPod touch 2G iOS 3.1.3 IPSW, then retry Recovery. Your existing device data is unchanged."
+            return
+        }
+        if (busy) return
+        busy = true
+        error = ""
+        Thread({
+            val failure = runCatching { N72RecoveryFirmware.stage(this@MainActivity, selectedIpsw) }.exceptionOrNull()
+            handler.post {
+                busy = false
+                if (failure != null) {
+                    error = "Could not prepare the verified Recovery iBSS: ${failure.message ?: failure.javaClass.simpleName}"
+                } else {
+                    startGuest(bootMode = mode)
+                }
+            }
+        }, "stage-recovery-ibss").start()
+    }
     override fun stop() = stopGuest()
     override fun forceStop() {
         val worker = engine ?: return

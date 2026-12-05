@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     private var workerPid by mutableIntStateOf(0)
     override var sessionOwned by mutableStateOf(false)
         private set
-    private data class GuestStartRequest(val recordId: String, val coldRecovery: Boolean)
+    private data class GuestStartRequest(val recordId: String, val coldRecovery: Boolean, val bootMode: String = "normal")
     private var pendingGuestRequest: GuestStartRequest? = null
     private var pendingGuestStart = false
     private var guestStartRequested = false
@@ -320,7 +320,23 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                             profileNotice = b.getString("profileNotice") ?: ""
                             sessionOwned = b.getBoolean("sessionStarted")
                             val socket = if (status == "running") b.getString("usbMuxSocket") ?: "" else ""
-                            if (socket != muxSocket) { muxSocket = socket; store.guestChanged(); if (socket.isNotEmpty() && overlay == Screen.STORE) store.refreshGuest() }
+                            if (socket != muxSocket) {
+                                muxSocket = socket
+                                store.guestChanged()
+                                if (socket.isNotEmpty()) {
+                                    if (overlay == Screen.STORE) store.refreshGuest()
+                                    // Warm the AFC session as soon as the guest is ready, not when the
+                                    // user first opens Files. The worker runs off the UI thread and keeps
+                                    // the session alive for the file manager to reuse.
+                                    Thread({
+                                        runCatching {
+                                            FilesLink.use(applicationContext, socket) { it.list("/") }
+                                        }
+                                    }, "ios-files-warmup").apply { isDaemon = true; start() }
+                                } else {
+                                    FilesLink.closeIfIdle(0)
+                                }
+                            }
                             appServicesError = b.getString("appServicesError") ?: ""
                             cameraStatus = b.getString("cameraStatus") ?: ""
                             microphoneStatus = b.getString("microphoneStatus") ?: ""
@@ -459,7 +475,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 CompositionLocalProvider(LocalIosBottomInset provides systemBottom) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     // The guest layout stays composed under full-page overlays so its Surface and lease survive them.
-                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface)
+                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface, onOpenFiles = ::openIosFiles)
                     // Pages rise into place rather than appearing: the guest keeps running behind them.
                     AnimatedContent(overlay, Modifier.fillMaxSize(), transitionSpec = {
                         (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith fadeOut(tween(120))
@@ -470,7 +486,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                                 CircularProgressIndicator(Modifier.size(34.dp), color = Ios6.Blue, strokeWidth = 3.dp)
                             }
                         }
-                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(),
+                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(), onSkipSetup = { overlay = null },
                             onPickFolder = { pickFolder.launch(null) }, onPickSystem = { pickSystem.launch(arrayOf("application/octet-stream", "*/*")) },
                             onPickRom = { pickRom.launch(arrayOf("application/octet-stream", "*/*")) },
                             onCreate = ::createDevice, onPrepare = { openPreparation() },
@@ -533,6 +549,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun dismissError() { dismissedError = error; error = "" }
     override fun start() = startGuest()
     override fun recover() = startGuest(coldRecovery = true)
+    override fun bootMode(mode: String) = startGuest(bootMode = mode)
     override fun stop() = stopGuest()
     override fun forceStop() {
         val worker = engine ?: return
@@ -567,6 +584,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun endFakeCall() = modemCommand("remote-hangup", "on")
     override fun fakeSms(number: String, text: String) = modemCommand("incoming-sms", "$number|$text")
     override fun screenshot() = capture()
+    private fun openIosFiles() {
+        val summaries = devices
+        startActivity(Intent(this, AndroidDataActivity::class.java).apply {
+            putExtra(AndroidDataActivity.EXTRA_SOCKET, muxSocket.takeIf { status == "running" }.orEmpty())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_NAMES, summaries.map { it.name }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_DETAILS, summaries.map { it.subtitle }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_SELECTED, selected?.name.orEmpty())
+        })
+    }
     override fun navigate(screen: Screen) {
         when (screen) {
             Screen.HOME, Screen.FULLSCREEN -> { base = screen; overlay = null }
@@ -1394,10 +1420,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             } else retained?.takeIf { it.isNotEmpty() }?.let { handler.post { workerEvidenceDelivery.deliver(evidenceGeneration) { error = it } } }
         }, "worker-retained-error").start()
     }
-    private fun startGuest(coldRecovery: Boolean = false, retainedRequest: GuestStartRequest? = null) {
+    private fun startGuest(coldRecovery: Boolean = false, bootMode: String = "normal", retainedRequest: GuestStartRequest? = null) {
         if (engineRestarting) return
         val request = retainedRequest ?: GuestStartRequest(
-            selected?.id ?: run { error = "Select a device"; status = "stopped"; return }, coldRecovery)
+            selected?.id ?: run { error = "Select a device"; status = "stopped"; return }, coldRecovery, bootMode)
         // Preserve the exact record and explicit recovery choice across worker
         // disposal/rebinding; later device-list refreshes cannot change the request.
         pendingGuestRequest = request
@@ -1432,7 +1458,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                     if (result.isEmpty()) AppLog.i("Guest tools updated for ${request.recordId.take(8)} to ${tools.name}") else AppLog.w("Guest tools not updated: $result")
                 } } catch (failure: Exception) { AppLog.e("Guest tools not updated", failure) }
                 AppLog.i("Starting ${request.recordId.take(8)}" + if (request.coldRecovery) " (recovering retained state)" else "")
-                val b = if (request.coldRecovery) worker.recoverStart(request.recordId) else worker.start(request.recordId)
+                val b = when {
+                    request.bootMode != "normal" -> worker.startBootMode(request.recordId, request.bootMode)
+                    request.coldRecovery -> worker.recoverStart(request.recordId)
+                    else -> worker.start(request.recordId)
+                }
                 handler.post { if (engine?.asBinder() == worker.asBinder()) error = b.getString("error") ?: "" }
             }
             catch (failure: Exception) { handler.post {

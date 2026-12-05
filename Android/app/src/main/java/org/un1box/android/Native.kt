@@ -35,7 +35,7 @@ internal object Native {
     external fun storageStats(): LongArray
     external fun setPresentScale(mode: Int)
     external fun setPresentVisible(visible: Boolean)
-    external fun start(libraryRoot: String, id: String, headphones: Boolean): String
+    external fun start(libraryRoot: String, id: String, headphones: Boolean, bootMode: String): String
     external fun recoverStart(libraryRoot: String, id: String, headphones: Boolean): String
     external fun status(): Array<String>
     external fun guestFrameBuckets(): IntArray

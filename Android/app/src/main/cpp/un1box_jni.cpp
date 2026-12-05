@@ -899,7 +899,13 @@ JNI(modemStatus) jstring JNICALL Java_org_un1box_android_Native_modemStatus(JNIE
     if(!runtime||lt_runtime_modem_status(runtime,json,sizeof json,&error)!=LT_OK)return string(env,"");
     return string(env,json);
 }
-static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirty,bool headphones) {
+static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirty,bool headphones,const char *boot_mode) {
+    // This worker is single-use: keep the selected mode in this process environment
+    // for both Storage's boot-argv construction and QEMU's machine initialization.
+    if (!boot_mode || (strcmp(boot_mode,"normal") && strcmp(boot_mode,"recovery") && strcmp(boot_mode,"dfu")))
+        return string(env,"IT_BOOT_MODE must be normal, recovery or dfu");
+    if (setenv("IT_BOOT_MODE",boot_mode,1)!=0)
+        return string(env,"Cannot set the requested boot mode: "+std::string(std::strerror(errno)).substr(0,256));
     bool qmp_requested=false;
     bool touch_trace_requested=false;
     {
@@ -1013,12 +1019,14 @@ static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirt
     return string(env,diagnostic);
 }
 
-JNI(start) jstring JNICALL Java_org_un1box_android_Native_start(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
-    // Ordinary startup must not silently admit an interrupted writable state.
-    return start_runtime(env,root,id,false,headphones);
+JNI(start) jstring JNICALL Java_org_un1box_android_Native_start(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones,jstring mode) {
+    // Ordinary and boot-mode starts use the same native path; the selected mode is
+    // passed explicitly instead of depending on a Java-side process environment change.
+    Utf boot_mode(env,mode);
+    return start_runtime(env,root,id,false,headphones,boot_mode.text.c_str());
 }
 JNI(recoverStart) jstring JNICALL Java_org_un1box_android_Native_recoverStart(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
-    return start_runtime(env,root,id,true,headphones);
+    return start_runtime(env,root,id,true,headphones,"normal");
 }
 
 JNI(status) jobjectArray JNICALL Java_org_un1box_android_Native_status(JNIEnv *env,jobject) {

@@ -314,15 +314,14 @@ class EngineService : Service() {
             AppLog.i("Engine ${if (bootMode != "normal") bootMode else if (coldRecovery) "recovery" else "start"} of ${recordId.take(8)}: " + error.ifEmpty { "started" } +
                 " (graphics ${Native.status().getOrNull(5) ?: "?"}, USB ${usbError.ifEmpty { "ok" }}, app pauses $flushCodeCacheOnApp, headphones $headphones)")
             val response = status()
-            if (error.isNotEmpty()) Handler(mainLooper).postDelayed({
+            if (error.isNotEmpty()) {
+                // A failed DFU/Recovery handoff is not a reason to kill the worker process.
+                // Keep the binder/service alive so the UI can issue Stop and start a fresh
+                // normal guest worker. The QEMU guest may be sitting in SecureROM/DFU here.
                 persistStopError(error)
-                persistObservations("start-failed")
-                alive.set(false)
-                foregrounded = false
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                Process.killProcess(Process.myPid())
-            }, 1000)
+                persistObservations("boot-mode-transition-failed")
+                AppLog.w("Boot-mode transition failed; worker kept alive for explicit Stop/Start: $error")
+            }
             return response
         }
         override fun profile(recording: Boolean): Bundle =

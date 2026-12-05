@@ -173,7 +173,7 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
     if (transferred)
         *transferred = 0;
     if (!usb || (length && !data))
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
 
     setup[0] = kind;
     setup[1] = request;
@@ -183,7 +183,7 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
     rc = urw_tcpusb_transfer(usb, 0, setup, sizeof(setup),
                              URW_TCPUSB_FLAG_SETUP, timeout_ms, &count);
     if (rc != (int)sizeof(setup) || count != sizeof(setup))
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
 
     if (incoming) {
         while (done < length) {
@@ -207,7 +207,7 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
             rc = urw_tcpusb_transfer(usb, 0, data + done, chunk, 0,
                                      timeout_ms, &count);
             if (rc != chunk || count != chunk)
-                return URW_IO_ERROR;
+                return URW_TCPUSB_IO_ERROR;
             done += count;
         }
         rc = urw_tcpusb_zero_stage(usb, URW_USB_DIR_IN, timeout_ms);
@@ -365,7 +365,7 @@ int urw_tcpusb_reset(struct urw_tcpusb *usb, uint32_t timeout_ms)
     int rc = urw_tcpusb_transfer(usb, 0, NULL, 0, URW_TCPUSB_FLAG_RESET,
                                  timeout_ms, &count);
     if (rc != 0 || count != 0)
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
     usb->address = 0;
     return 0;
 }
@@ -375,5 +375,5 @@ int urw_tcpusb_enumdone(struct urw_tcpusb *usb, uint32_t timeout_ms)
     size_t count = 0;
     int rc = urw_tcpusb_transfer(usb, 0, NULL, 0, URW_TCPUSB_FLAG_ENUMDONE,
                                  timeout_ms, &count);
-    return rc == 0 && count == 0 ? 0 : URW_IO_ERROR;
+    return rc == 0 && count == 0 ? 0 : URW_TCPUSB_IO_ERROR;
 }

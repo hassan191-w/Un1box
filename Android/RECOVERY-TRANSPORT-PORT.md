@@ -244,3 +244,41 @@ Do not add the macOS `build.sh` to the Android workflow. Add a distinct ARM64 An
 The Actions cache currently keys the mobile-services output on `Android/native-services/lt_appservice.c`, `Android/packaging/**`, `build-support/dependencies.json`, and `build-support/patches/*`. Any new bridge source outside those paths must be added explicitly to the cache key. The workflow currently only checks and stages `liblt_appservice.so` and `libusbmuxd_qemu.so`; it must explicitly require, validate, stage, and inventory the new recovery artifacts before they can enter the APK.
 
 These are source-level porting findings. No native adapter, bridge, APK, or DFU/Recovery transition was built or tested by this audit.
+
+
+## Second-pass executable-path audit: bridge failure cases and transfer semantics (2026-12-05)
+
+Inspected the exact pinned executable sources rather than relying only on the porting notes:
+
+- `usb_recovery_bridge.py` and `tcp_usb.py` at QEMU engine revision `1955aea6930119c34b968c0596dc3cd72d67e839`.
+- `transport.inc`, `patch.py`, and `build.sh` in the same revision.
+- `libirecovery.c` and `libirecovery.h` at libirecovery revision `93c117c29b1f6669bc4ceca8b84e1df06449fe33`.
+
+### Newly confirmed defects / port requirements
+
+1. **TCP accept timeout is not retried.** The bridge sets the listening TCP socket timeout to 3 seconds, then `Bridge.connect()` loops against a 10-second deadline but calls `accept()` without catching `socket.timeout`. A guest that does not connect inside the first 3 seconds exits the loop via exception instead of continuing to the 10-second deadline. Android must catch accept timeout and retry until the absolute deadline; add a deterministic test where the client connects after >3 seconds but before the deadline.
+2. **TCPUSB bulk transfers are deliberately chunked at 16 KiB.** The libirecovery RPC adapter may send a bulk request larger than the TCPUSB per-frame maximum (32767). The Python bridge splits OUT transfers into 16 KiB frames and limits each IN frame request to 16 KiB. This is intentional stream handling, not a protocol mismatch. The Android bridge must preserve ordered chunking, accumulate IN data, stop correctly on short IN, and return the total transferred count. Test payloads around 16 KiB, 32767 bytes, and >32767 bytes.
+3. **The bridge's RPC lock protects the one guest stream.** The lock covers connect, descriptor operations, control/bulk operations and handoff. A native implementation must serialize complete RPC transactions, not merely individual socket writes; otherwise concurrent callers can interleave setup/data/status phases on EP0 or bulk endpoints.
+4. **The reference libirecovery socket client has process-safety gaps.** `qio()` treats EINTR and all transient send/recv errors as fatal, uses `send(..., 0)` without SIGPIPE suppression on platforms lacking `SO_NOSIGPIPE`, and does not distinguish orderly EOF from timeout. A peer disconnect can therefore surface as a process-level SIGPIPE unless Android uses `MSG_NOSIGNAL` or a deliberate process-wide policy. Port with retry-on-EINTR, bounded deadline handling, explicit EOF/error classes and safe send flags.
+5. **RPC response pointer/length consistency needs validation.** The reference `qrpc()` checks the response length against capacity but does not independently reject a nonzero response length when the caller supplied a NULL reply pointer. Harden the Android adapter so `response_len > 0` requires a non-NULL destination and a valid operation-specific capacity before reading the body.
+6. **The upstream patch is text-insertion based, not a reproducible patch system.** `patch.py` searches function signatures and inserts early-return branches, but does not verify source hashes, exact match counts, or already-patched state. The Android recipe must verify SHA-256 for both downloaded upstream files, require exactly one match for every hook, fail if any hook is missing/duplicated, and make repeated patch application either safely idempotent or explicitly fail.
+7. **The event polling worker has a bounded but nontrivial shutdown delay.** `qevents_poll()` sleeps 100 ms between polls and unsubscribe joins the thread. RPC calls can block for up to 30 seconds. Android shutdown must cancel/close in-flight RPC sockets before joining the event worker, and must ensure callbacks cannot access a destroyed client/context.
+
+### Transfer behavior that must not be simplified
+
+- TCPUSB framing remains a signed 16-bit little-endian transfer length with a 32767-byte positive ceiling.
+- Bulk OUT payloads larger than the frame ceiling are sent as ordered 16 KiB chunks; bulk IN is requested in 16 KiB chunks and accumulated until the requested length or a short packet.
+- Control transfers use EP0 setup, data phase, and status phase; IN data is read in up-to-64-byte packets. Treating control as a single opaque bulk operation would break enumeration and recovery commands.
+- The bridge's descriptor poll re-reads the real PID and reconfigures after reset or mode change. The handoff is based on that descriptor PID and transfers the already-live QEMU TCP connection to usbmuxd; it must not restart QEMU or fabricate a new device state.
+
+### Required additional regression tests
+
+- Delayed QEMU connect at 3.5 seconds succeeds before the 10-second deadline; no-client timeout fails only at the full deadline.
+- Concurrent op 1/op 2/op 3 requests serialize without packet interleaving.
+- Bulk OUT/IN at 16 KiB - 1, 16 KiB, 16 KiB + 1, 32767, and 32768 bytes; verify byte-for-byte order and total count.
+- Control IN/OUT setup, data, and status phases, including short IN and zero-length status.
+- RPC response with nonzero body and NULL reply pointer is rejected safely.
+- Peer close during every RPC phase does not terminate the process via SIGPIPE; EINTR is retried and deadlines remain bounded.
+- Patch application fails closed on source hash mismatch, missing/duplicate hook, or unexpected already-patched source.
+
+These findings are from source inspection only. They do not mean an Android-native implementation or APK exists, and no Un1box DFU/Recovery transition has been tested.

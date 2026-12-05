@@ -219,6 +219,12 @@ class EngineService : Service() {
             }
             val libraryRoot = File(filesDir, "library").absolutePath
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
+            if (bootMode == "recovery") {
+                return Bundle().apply {
+                    putString("state", "failed")
+                    putString("error", "Recovery needs the matching iOS 3.1.3 iBSS uploaded after SecureROM enters DFU. The uploader is not implemented yet; use DFU for the verified SecureROM entry path.")
+                }
+            }
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
                 return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
             }

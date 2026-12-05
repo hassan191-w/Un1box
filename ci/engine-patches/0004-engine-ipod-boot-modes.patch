@@ -26,7 +26,9 @@ diff --git a/hw/arm/ipod_touch_2g.c b/hw/arm/ipod_touch_2g.c
 index 0000000000..2222222222 100644
 --- a/hw/arm/ipod_touch_2g.c
 +++ b/hw/arm/ipod_touch_2g.c
-@@ -1144,6 +1144,12 @@ static void ipod_touch_cpu_reset(void *opaque)
+@@ -1144,6 +1144,13 @@ static void ipod_touch_cpu_reset(void *opaque)
++static void ipod_touch_boot_mode_release_power(void *opaque);
++
      nms->boot_args_format = 0;
      if (!resume) {
          /* Across a hibernate the guest's side of these lives on in DRAM. */

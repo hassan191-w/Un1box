@@ -14,23 +14,16 @@ internal object RecoveryIbsSUpload {
         require(rpcSocket.isNotBlank()) { "The private Recovery RPC socket is unavailable." }
         val binary = AppNativeExecutable.stage(context, "libirecovery_qemu.so", "irecovery_qemu")
 
-        val ipsw = File(IpswDownload.directory(context), "iPod2,1_3.1.3_7E18_Restore.ipsw")
-        check(ipsw.isFile) { "The verified iOS 3.1.3 (7E18) IPSW is not available in this app's firmware folder." }
-
-        val extracted = N72IbsSExtractor.extract(ipsw, File(context.cacheDir, "recovery-ibss"))
-        try {
-            val before = awaitMode(binary, rpcSocket, "DFU", 30)
-            requireDeviceIdentity(before, "DFU", "0x1227")
-            val upload = run(binary, rpcSocket, listOf("-f", extracted.file.absolutePath), UPLOAD_TIMEOUT_SECONDS)
+        val ibss = N72RecoveryFirmware.requireAvailable(context)
+        val before = awaitMode(binary, rpcSocket, "DFU", 30)
+        requireDeviceIdentity(before, "DFU", "0x1227")
+        val upload = run(binary, rpcSocket, listOf("-f", ibss.absolutePath), UPLOAD_TIMEOUT_SECONDS)
             check(upload.exitCode == 0) {
                 "The 7E18 iBSS upload failed (irecovery exit ${upload.exitCode}): ${upload.output.takeLast(1800)}"
             }
             val after = awaitMode(binary, rpcSocket, "Recovery", 35)
             requireDeviceIdentity(after, "Recovery", "0x1281")
             AppLog.i("N72 7E18 iBSS uploaded; libirecovery confirmed CPID 0x8720, iPod2,1, Recovery mode.")
-        } finally {
-            extracted.file.delete()
-        }
     }
 
     private fun awaitMode(binary: File, socket: String, mode: String, seconds: Int): String {

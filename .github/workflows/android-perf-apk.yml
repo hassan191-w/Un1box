@@ -583,6 +583,9 @@ jobs:
             lt-cargo-arm64-${{ env.RUST_VERSION }}-${{ env.DECLARED_DEBUGGABLE }}-
             lt-cargo-arm64-${{ env.RUST_VERSION }}-
 
+      - name: Test Recovery transport wire format
+        run: sh Android/native-services/recovery/tests/run.sh
+
       # The app-service helper carries push/pull/uninstall/trust into the guest.
       # Android/native-services/lt_appservice.c is built here with the pinned libraries
       # Android/packaging/build-mobile-android.py fetches by hash, and checked for push|pull.
@@ -590,7 +593,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ci/mobile-services-built
-          key: lt-mobile-services-${{ hashFiles('Android/native-services/lt_appservice.c', 'Android/packaging/**', 'build-support/dependencies.json', 'build-support/patches/*') }}
+          key: lt-mobile-services-${{ hashFiles('Android/native-services/lt_appservice.c', 'Android/native-services/recovery/**', 'Android/packaging/**', 'build-support/dependencies.json', 'build-support/patches/*') }}
 
       - name: Build the guest app services for arm64 Android
         run: |

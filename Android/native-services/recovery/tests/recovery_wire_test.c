@@ -17,6 +17,12 @@ static void test_tcpusb_header(void)
            out.flags == in.flags && out.length == in.length);
     bytes[3] = 0xfe; bytes[4] = 0xff; /* -2: NAK/retry */
     assert(urw_tcpusb_decode(&out, bytes) == 0 && out.length == -2);
+    bytes[3] = 0xfd; bytes[4] = 0xff; /* -3: STALL */
+    assert(urw_tcpusb_decode(&out, bytes) == 0 && out.length == -3);
+    bytes[3] = 0xff; bytes[4] = 0x7f; /* largest positive frame */
+    assert(urw_tcpusb_decode(&out, bytes) == 0 && out.length == 32767);
+    in.length = -4;
+    assert(urw_tcpusb_encode(bytes, &in) != 0);
     bytes[3] = 0xfc; bytes[4] = 0xff; /* -4 is not a defined status */
     assert(urw_tcpusb_decode(&out, bytes) != 0);
 }

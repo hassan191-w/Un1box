@@ -347,8 +347,11 @@ static int query_device(struct bridge *bridge, uint8_t **reply,
         bool reset = bridge->usb.address == 0;
         if (reset) {
             int rc = urw_tcpusb_reset_and_enumdone(&bridge->usb, 3000);
-            if (rc != 0)
+            if (rc != 0) {
+                if (rc == URW_TCPUSB_DISCONNECTED)
+                    close_guest(bridge);
                 return rc;
+            }
         }
         uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE];
         int rc = urw_tcpusb_device_descriptor(&bridge->usb, descriptor, 5000);

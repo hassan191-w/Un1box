@@ -142,6 +142,43 @@ int main(void)
     assert(result == 0 && bridge.usb.address == 0);
     finish_rpc_case(&bridge, sockets, thread);
 
+    /* Exercise op=1 through the actual TCP listener and USB enumeration path. */
+    int tcp_listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(tcp_listener >= 0);
+    struct sockaddr_in tcp_address;
+    memset(&tcp_address, 0, sizeof(tcp_address));
+    tcp_address.sin_family = AF_INET;
+    tcp_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    tcp_address.sin_port = 0;
+    assert(bind(tcp_listener, (struct sockaddr *)&tcp_address, sizeof(tcp_address)) == 0);
+    assert(listen(tcp_listener, 1) == 0);
+    socklen_t tcp_address_size = sizeof(tcp_address);
+    assert(getsockname(tcp_listener, (struct sockaddr *)&tcp_address,
+                       &tcp_address_size) == 0);
+    bridge.tcp_listener = tcp_listener;
+    bridge.guest_fd = -1;
+    bridge.usb.fd = -1;
+    bridge.connected = false;
+    bridge.handed_off = false;
+
+    int qemu_client = socket(AF_INET, SOCK_STREAM, 0);
+    assert(qemu_client >= 0);
+    assert(connect(qemu_client, (struct sockaddr *)&tcp_address,
+                   sizeof(tcp_address)) == 0);
+    args.fd = qemu_client;
+    args.scenario = 4;
+    assert(pthread_create(&thread, NULL, mock_qemu, &args) == 0);
+    result = query_device(&bridge, &reply, &reply_length);
+    assert(result == 6 && reply_length == 6);
+    assert(urw_get_le32(reply) == 0x1227);
+    assert(reply[4] == 'A' && reply[5] == 0);
+    free(reply); reply = NULL; reply_length = 0;
+    assert(pthread_join(thread, NULL) == 0);
+    close(qemu_client);
+    close_guest(&bridge);
+    close(tcp_listener);
+    bridge.tcp_listener = -1;
+
     /* The Restore handoff must relay the same live byte stream in both directions. */
     bridge.tcp_listener = -1;
     snprintf(bridge.handoff_path, sizeof(bridge.handoff_path),

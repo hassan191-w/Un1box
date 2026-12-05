@@ -23,6 +23,18 @@ static int urw_tcpusb_map_io(int result)
     return URW_TCPUSB_IO_ERROR;
 }
 
+static int urw_tcpusb_remaining(int64_t deadline, uint32_t *remaining)
+{
+    int64_t now = urw_monotonic_ms();
+    if (now < 0)
+        return URW_TCPUSB_IO_ERROR;
+    if (now > deadline)
+        return URW_TCPUSB_TIMEOUT;
+    int64_t value = deadline - now;
+    *remaining = value > UINT32_MAX ? UINT32_MAX : (uint32_t)value;
+    return 0;
+}
+
 static void urw_sleep_one_ms(void)
 {
     struct timespec delay = { .tv_sec = 0, .tv_nsec = 1000000L };
@@ -38,6 +50,13 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
     uint8_t response[URW_TCPUSB_HEADER_SIZE];
     struct urw_tcpusb_header outgoing, incoming;
     int rc;
+    if (transferred)
+        *transferred = 0;
+    int64_t start = urw_monotonic_ms();
+    if (start < 0)
+        return URW_TCPUSB_IO_ERROR;
+    int64_t deadline = start + timeout_ms;
+    uint32_t remaining;
 
     if (transferred)
         *transferred = 0;
@@ -52,15 +71,24 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
     if (urw_tcpusb_encode(request, &outgoing) != 0)
         return URW_TCPUSB_IO_ERROR;
 
-    rc = urw_send_all(usb->fd, request, sizeof(request), timeout_ms);
+    rc = urw_tcpusb_remaining(deadline, &remaining);
+    if (rc != 0)
+        return rc;
+    rc = urw_send_all(usb->fd, request, sizeof(request), remaining);
     if (rc != URW_IO_OK)
         return urw_tcpusb_map_io(rc);
     if (!(endpoint & URW_USB_DIR_IN) && length) {
-        rc = urw_send_all(usb->fd, data, length, timeout_ms);
+        rc = urw_tcpusb_remaining(deadline, &remaining);
+        if (rc != 0)
+            return rc;
+        rc = urw_send_all(usb->fd, data, length, remaining);
         if (rc != URW_IO_OK)
             return urw_tcpusb_map_io(rc);
     }
-    rc = urw_recv_all(usb->fd, response, sizeof(response), timeout_ms);
+    rc = urw_tcpusb_remaining(deadline, &remaining);
+    if (rc != 0)
+        return rc;
+    rc = urw_recv_all(usb->fd, response, sizeof(response), remaining);
     if (rc != URW_IO_OK)
         return urw_tcpusb_map_io(rc);
     if (urw_tcpusb_decode(&incoming, response) != 0 ||
@@ -73,7 +101,10 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
     if ((uint16_t)incoming.length > length)
         return URW_TCPUSB_IO_ERROR;
     if ((endpoint & URW_USB_DIR_IN) && incoming.length) {
-        rc = urw_recv_all(usb->fd, data, (size_t)incoming.length, timeout_ms);
+        rc = urw_tcpusb_remaining(deadline, &remaining);
+        if (rc != 0)
+            return rc;
+        rc = urw_recv_all(usb->fd, data, (size_t)incoming.length, remaining);
         if (rc != URW_IO_OK)
             return urw_tcpusb_map_io(rc);
     }
@@ -306,6 +337,8 @@ int urw_tcpusb_start_device(struct urw_tcpusb *usb,
                             struct urw_usb_device_info *info, uint32_t timeout_ms)
 {
     uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE];
+    if (!usb || !info)
+        return URW_TCPUSB_IO_ERROR;
     int rc = urw_tcpusb_hello(usb, timeout_ms);
     if (rc != 0)
         return rc;

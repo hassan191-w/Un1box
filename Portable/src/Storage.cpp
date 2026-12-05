@@ -1752,8 +1752,6 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         const std::string boot_mode = requested_boot_mode ? requested_boot_mode : "normal";
         lt::require(boot_mode == "normal" || boot_mode == "recovery" || boot_mode == "dfu",
                     "IT_BOOT_MODE must be normal, recovery or dfu");
-        if (const char *reason = lt::boot_mode_unavailable_reason(boot_mode))
-            lt::require(false, reason, LT_UNSUPPORTED);
         lt::require(boot_mode == "normal" || n72,
                     "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap)",
                     LT_UNSUPPORTED);
@@ -1768,6 +1766,24 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         for (const auto &output : route.outputs)
             lt::require(lt::fs::is_regular_file(d->base / output.second), "base missing " + output.second);
         const bool nor = lt::fs::is_regular_file(d->base / "nor.bin");
+        std::string nor_input = (d->base / "nor.bin").string();
+        std::string nor_writable = (d->state / "nor.bin").string();
+        if (n72 && boot_mode != "normal") {
+            // Match the proven N72 SecureROM DFU setup: preserve NOR's superblock,
+            // SysCfg and NVRAM, but blank the LLB/iBoot image area. Give QEMU a
+            // separate writable copy so this boot-mode run cannot mutate normal state.
+            std::string blanked_nor = lt::read_file(d->base / "nor.bin");
+            constexpr size_t image_begin = 0x8000;
+            constexpr size_t image_end = 0xfc000;
+            lt::require(blanked_nor.size() >= image_end, "N72 NOR image is too small for the SecureROM boot-mode layout");
+            std::fill(blanked_nor.begin() + image_begin, blanked_nor.begin() + image_end, static_cast<char>(0xff));
+            const auto boot_nor = d->state / "boot-mode-nor.bin";
+            const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
+            lt::atomic_write(boot_nor, blanked_nor);
+            lt::atomic_write(boot_nor_rw, blanked_nor);
+            nor_input = boot_nor.string();
+            nor_writable = boot_nor_rw.string();
+        }
         auto escape = [](const std::string &s) {
             std::string o;
             for (char b : s) {
@@ -1797,7 +1813,7 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
                 std::fprintf(stderr, "[IT_BOOT] requested=%s direct-iBoot=off; SecureROM path selected\\n",
                              boot_mode.c_str());
             }
-            option("nor", (d->base / "nor.bin").string());
+            option("nor", nor_input);
             if (!image_store)
                 option("nandrw", (d->state / "nand").string());
             option("gid-blobs", (d->base / "gid-blobs.bin").string());
@@ -1836,7 +1852,7 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         option("nand", image_store ? lt::live_image_store(d->base / "nand", d->state).string() : (d->base / "nand").string());
         // The S5L8900's NOR is a pflash drive (below); the others' a machine property.
         if (nor && !s5l8900)
-            option("nor-rw", (d->state / "nor.bin").string());
+            option("nor-rw", nor_writable);
         std::string package =
             c->guest_package_path && *c->guest_package_path ? c->guest_package_path : lt::prepared_guest_package(d);
         if (!package.empty())

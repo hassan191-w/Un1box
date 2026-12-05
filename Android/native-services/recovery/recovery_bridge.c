@@ -396,7 +396,7 @@ static int rpc_control(struct bridge *bridge, const uint8_t *payload,
     if ((incoming && payload_length != URW_TRANSFER_HEADER_SIZE) ||
         (!incoming && payload_length != URW_TRANSFER_HEADER_SIZE + length))
         return URW_TCPUSB_IO_ERROR;
-    if (timeout == 0)
+    if (timeout < 1000)
         timeout = 1000;
     uint8_t *buffer = NULL;
     if (incoming && length) {

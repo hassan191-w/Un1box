@@ -445,6 +445,19 @@ static int rpc_bulk(struct bridge *bridge, const uint8_t *payload,
             return URW_TCPUSB_IO_ERROR;
     }
     uint32_t done = 0;
+    if (length == 0) {
+        size_t count = 0;
+        int rc = urw_tcpusb_transfer(&bridge->usb, endpoint, NULL, 0, 0,
+                                     timeout, &count);
+        if (rc < 0) {
+            if (rc == URW_TCPUSB_DISCONNECTED)
+                close_guest(bridge);
+            if (incoming)
+                free(buffer);
+            return rc;
+        }
+        done = (uint32_t)count;
+    }
     while (done < length) {
         uint32_t chunk = length - done;
         if (chunk > USB_CHUNK)
@@ -462,8 +475,6 @@ static int rpc_bulk(struct bridge *bridge, const uint8_t *payload,
         done += (uint32_t)count;
         if (count < chunk) {
             if (!incoming) {
-                if (incoming)
-                    free(buffer);
                 return URW_TCPUSB_IO_ERROR;
             }
             break;

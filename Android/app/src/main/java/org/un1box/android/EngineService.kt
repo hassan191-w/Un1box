@@ -232,11 +232,12 @@ class EngineService : Service() {
             // Recovery must never cold-start the guest and then kill its worker because firmware
             // input is missing. Validate the exact IPSW before consuming this one-shot worker.
             if (bootMode == "recovery") {
-                val requiredIpsw = File(IpswDownload.directory(this), "iPod2,1_3.1.3_7E18_Restore.ipsw")
-                if (!requiredIpsw.isFile || requiredIpsw.length() == 0L) {
+                try {
+                    N72RecoveryFirmware.requireAvailable(this)
+                } catch (failure: Throwable) {
                     return Bundle().apply {
                         putString("state", "failed")
-                        putString("error", "Recovery was not started: download the verified iPod touch 2G iOS 3.1.3 (7E18) IPSW first. Your normal iOS installation has not been changed.")
+                        putString("error", "Recovery was not started: ${failure.message ?: "verified N72 iBSS is unavailable"}. Your normal iOS installation has not been changed.")
                     }
                 }
             }

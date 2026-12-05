@@ -6,7 +6,9 @@ import android.system.Os
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** Owns the emulator-only Recovery RPC/TCPUSB bridge for one DFU or Recovery worker. */
 internal class RecoveryBridge(private val context: Context) {
@@ -50,21 +52,34 @@ internal class RecoveryBridge(private val context: Context) {
             val process = builder.start()
             child = process
             val reader = process.inputStream.bufferedReader(Charsets.UTF_8)
-            var ready: String? = null
-            val startupLines = ArrayList<String>()
-            while (process.isAlive && ready == null) {
-                val line = reader.readLine() ?: break
-                startupLines += line
-                if (line.startsWith("READY ")) ready = line
+            val ready = AtomicReference<String?>(null)
+            val readySignal = CountDownLatch(1)
+            Thread({
+                try {
+                    reader.useLines { lines ->
+                        lines.forEach { line ->
+                            appendLog(log, line)
+                            if (line.startsWith("READY "))
+                                ready.compareAndSet(null, line).also { readySignal.countDown() }
+                        }
+                    }
+                } catch (_: IOException) {
+                } finally {
+                    readySignal.countDown()
+                }
+            }, "recovery-bridge-log").apply {
+                isDaemon = true
+                start()
             }
-            startupLines.forEach { appendLog(log, it) }
-            if (ready == null || !process.isAlive) {
+            val signalled = readySignal.await(5, TimeUnit.SECONDS)
+            val readyLine = ready.get()
+            if (!signalled || readyLine == null || !process.isAlive) {
                 stop()
                 return "Recovery bridge failed to become ready. See service-logs/recovery-${Process.myPid()}.log."
             }
             val endpoint = Regex("""tcp=127\.0\.0\.1:(\d+)""")
-                .find(ready)?.groupValues?.getOrNull(1)?.let { "127.0.0.1:$it" }
-            val rpcReported = Regex("""rpc=([^ ]+)""").find(ready)?.groupValues?.getOrNull(1)
+                .find(readyLine)?.groupValues?.getOrNull(1)?.let { "127.0.0.1:$it" }
+            val rpcReported = Regex("""rpc=([^ ]+)""").find(readyLine)?.groupValues?.getOrNull(1)
             if (endpoint == null || rpcReported != rpc.absolutePath) {
                 stop()
                 return "Recovery bridge reported an invalid listener configuration."
@@ -76,15 +91,6 @@ internal class RecoveryBridge(private val context: Context) {
             Os.setenv("IRECV_QEMU_SOCKET", rpc.absolutePath, true)
             Os.setenv("IT_USB_TCP", endpoint, true)
 
-            Thread({
-                try {
-                    reader.useLines { lines -> lines.forEach { appendLog(log, it) } }
-                } catch (_: IOException) {
-                }
-            }, "recovery-bridge-log").apply {
-                isDaemon = true
-                start()
-            }
             return null
         } catch (failure: Throwable) {
             stop()

@@ -105,7 +105,7 @@ index 0000000000..2222222222 100644
  
      if (!ipod_touch_time_env_alias(nms, &error_fatal) ||
          !ipod_touch_bt_env_aliases(nms, &error_fatal)) {
-@@ -3412,7 +3472,12 @@ static void ipod_touch_machine_init(MachineState *machine)
+@@ -3412,7 +3472,13 @@ static void ipod_touch_machine_init(MachineState *machine)
      s_kbd_nms = nms;
      s_kbd_mt = spi4_state->mt;
      s_ap_machine = nms;

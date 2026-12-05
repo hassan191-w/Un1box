@@ -102,6 +102,7 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
 @Composable
 private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
     val device = host.selected
+    var bootMenuExpanded by remember { mutableStateOf(false) }
     Ios6NavBar(
         title = device?.name ?: "No device",
         subtitle = device?.subtitle ?: statusLabel(host.status),
@@ -111,8 +112,21 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                 Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
                 Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
                 if (device?.board == "n72ap") {
-                    Ios6BarButton(icon = LtIcons.History, label = "Recovery", onClick = { host.bootMode("recovery") }, tag = "boot_recovery")
-                    Ios6BarButton(icon = LtIcons.Code, label = "DFU", onClick = { host.bootMode("dfu") }, tag = "boot_dfu")
+                    Box {
+                        Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
+                        DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Enter Recovery") },
+                                onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
+                                modifier = Modifier.testTag("boot_recovery")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Enter DFU") },
+                                onClick = { bootMenuExpanded = false; host.bootMode("dfu") },
+                                modifier = Modifier.testTag("boot_dfu")
+                            )
+                        }
+                    }
                 }
             }
         },

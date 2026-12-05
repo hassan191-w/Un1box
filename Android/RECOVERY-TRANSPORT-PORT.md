@@ -82,3 +82,15 @@ This document is a porting contract and test checklist, not a claim of working R
 - The existing Android dependency build uses NDK API 29 and validates packaged executables as AArch64 Android PIEs. The upstream libirecovery-qemu/build.sh is macOS-specific (-dynamiclib, .dylib, Apple linker flags) and cannot be copied into the Android recipe unchanged. Its source pin and transport patch are useful inputs, but the build recipe and ABI/link checks must be ported.
 
 These findings are source inspections only. No Android bridge binary, libirecovery binary, APK, or device-mode transition has been built or tested by this change.
+
+## High-value upstream validation discovery (2026-12-05)
+
+The exact pinned QEMU engine revision (1955aea6930119c34b968c0596dc3cd72d67e839) already contains a documented successful N72 real-ROM validation in docs/research/n72-dfu-recovery.md and contrib/ipod-restore/libirecovery-qemu/README.md. The documented run used the real S5L8720 SecureROM, enumerated DFU as PID 1227, queried CPID 8720 / n72ap / iPod2,1, uploaded an unmodified stock iBSS with irecovery, and re-enumerated as Recovery PID 1281. The README further reports stock idevicerestore reaching the restore ramdisk. This is stronger evidence than a UI-mode or timer simulation: the upstream QEMU USB OTG and TCPUSB implementation has already passed a real-ROM DFU-to-Recovery path in its reference environment.
+
+Critical qualification: the documented iBSS was from build 5F138 (iOS 2.1.1), not this project's target build 7E18 (iOS 3.1.3). Therefore it proves the transport/USB/ROM architecture, but does not prove that the 7E18 iBSS image has been accepted. Do not substitute the 5F138 iBSS into the 7E18 device profile; validate with the firmware-matched 7E18 iBSS.
+
+The same research documents a separate ECID limitation: the original emulated chip-ID fuse words read as zero, so the guest reports ECID zero and stock idevicerestore cannot select the device normally. A later read-only fuse-property model was used to supply a nonzero test ECID and get host target selection working. This is a restore/host-selection issue, not the cause of initial DFU enumeration or the DFU-to-Recovery PID transition.
+
+Consequently, the largest remaining Un1box-specific gap is porting the already-proven host transport stack to Android (libirecovery QEMU socket transport plus bridge lifecycle), then testing the 7E18 iBSS separately. The pinned engine should not be rewritten to invent DFU/Recovery state transitions unless Android-side tests show the existing implementation regresses.
+
+Evidence paths in the pinned upstream engine: docs/research/n72-dfu-recovery.md; contrib/ipod-restore/libirecovery-qemu/README.md; hw/arm/ipod_touch_usb_otg.c; hw/arm/ipod_touch_tcp_usb.c.

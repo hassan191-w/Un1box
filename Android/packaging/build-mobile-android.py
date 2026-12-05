@@ -60,7 +60,7 @@ DAEMON_PATCHES = (  # applied in this order
 )
 HELPER = APP / 'Android/native-services/lt_appservice.c'
 RECOVERY = APP / 'Android/native-services/recovery'
-RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h'))
+RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h', 'irecovery_transport.inc', 'patch-libirecovery.py', 'LGPL-2.1.txt'))\nIRECOVERY_COMMIT = '93c117c29b1f6669bc4ceca8b84e1df06449fe33'\nIRECOVERY_URL = 'https://github.com/libimobiledevice/libirecovery.git'
 CURL_STUB = (HERE / 'curl-stub/curl/curl.h', HERE / 'curl-stub/curl_stub.c')
 DEFAULT_CACHE = Path.home() / 'Documents/LightTouch-Development/port-workspace/builds'
 
@@ -146,7 +146,7 @@ def main():
     packages = [pinned[name] for name in ORDER]
 
     recipe = dict(schema=1, abi=ABI, android_api=API, ndk_revision=ndk_revision, packages=packages,
-                  daemon_revision=DAEMON, recipe_sha256=sha(__file__),
+                  daemon_revision=DAEMON, irecovery_revision=IRECOVERY_COMMIT, recipe_sha256=sha(__file__),
                   patch_sha256=sha(LIB_PATCH), limits_patch_sha256=sha(LIB_LIMITS_PATCH),
                   plist_patch_sha256=sha(PLIST_PATCH),
                   daemon_patches={name: sha(path) for name, path in DAEMON_PATCHES},
@@ -286,6 +286,36 @@ def main():
     executable = daemon / 'src/usbmuxd'
     if executable.read_bytes()[:4] != b'\x7fELF':
         raise RuntimeError('Refuse to package a libtool build-tree wrapper')
+
+    # The upstream libirecovery CLI, patched only at its USB transport boundary.
+    # Its iBSS upload, DFU CRC and mode-specific packet logic remain unmodified.
+    irecovery_source = build / 'libirecovery-source'
+    if not irecovery_source.exists():
+        run(['git', 'clone', '--no-hardlinks', '--quiet', '--no-checkout', IRECOVERY_URL, irecovery_source], build)
+    try:
+        run(['git', 'cat-file', '-e', IRECOVERY_COMMIT + '^{commit}'], irecovery_source)
+    except subprocess.CalledProcessError:
+        run(['git', 'fetch', '--quiet', 'origin', IRECOVERY_COMMIT], irecovery_source)
+    run(['git', '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--force', '--detach', IRECOVERY_COMMIT], irecovery_source)
+    actual_irecovery = subprocess.check_output(['git', '-C', str(irecovery_source), 'rev-parse', 'HEAD'], text=True).strip()
+    if actual_irecovery != IRECOVERY_COMMIT:
+        raise RuntimeError('Unexpected libirecovery source revision')
+    patched_source = irecovery_source / 'src/libirecovery.c'
+    if 'UN1BOX_QEMU_TRANSPORT_V1' not in patched_source.read_text():
+        run(['python3', RECOVERY / 'patch-libirecovery.py', patched_source, RECOVERY / 'irecovery_transport.inc'], build)
+    irecovery_pc = subprocess.check_output(
+        ['pkg-config', '--static', '--cflags', '--libs', 'libusb-1.0', 'libimobiledevice-glue-1.0'],
+        env=env, text=True).split()
+    irecovery_binary = build / 'irecovery_qemu'
+    run([cc] + flags.split() + ['-std=gnu11', '-DIRECV_STATIC',
+                                '-DPACKAGE_VERSION="qemu-93c117c"',
+                                '-I', irecovery_source / 'include',
+                                '-fPIE', '-pie', patched_source,
+                                irecovery_source / 'tools/irecovery.c',
+                                '-o', irecovery_binary] + ldflags.split() + irecovery_pc + ['-pthread'], build)
+    symbols = subprocess.check_output([str(nm), '--defined-only', str(irecovery_binary)], text=True) if False else ''
+    if not irecovery_binary.read_bytes().startswith(b'\\x7fELF'):
+        raise RuntimeError('Refuse to package a non-ELF libirecovery executable')
 
     # The helper.
     pc = subprocess.check_output(['pkg-config', '--static', '--cflags', '--libs', 'libimobiledevice-1.0', 'libplist-2.0'],

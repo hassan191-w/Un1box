@@ -1246,8 +1246,8 @@ jobs:
               echo "- application: org.un1box.android.jb, signed with the jailbreak keystore ($LT_JB_SIGNER_SHA256):"
               echo "  its own application, so it installs beside the normal Un1box and its devices are prepared"
               echo "  again inside it"
-              echo "- jailbreak build: every preparation passes --jailbreak (afc2, Cydia and Substrate, extracted"
-              echo "  in-process from the pinned Legacy-iOS-Kit bootstrap in crates/lighttouch-firmware/src/cydia.rs),"
+              echo "- jailbreak build: every preparation passes --jailbreak (AFC2 and Cydia; Substrate is omitted on iPod touch 2G"
+              echo "  to avoid its known launchctl hang), extracted in-process from the pinned Legacy-iOS-Kit bootstrap,"
               echo "  and libjbBz2.so is staged for decompressing BigBoss .bz2 package indexes"
             else
               echo "- application: org.un1box.android, signed with the debug keystore ($LT_SIGNER_SHA256)"

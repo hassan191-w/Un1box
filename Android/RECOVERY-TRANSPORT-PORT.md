@@ -218,3 +218,29 @@ The Android workflow already has a dedicated mobile-services build/cache/staging
 - `build-mobile-android.py` already compiles Android AArch64 PIE executables and strips/validates them. A bridge executable can follow this established pattern. A libirecovery transport adapter can be built against the existing static libusb and libimobiledevice-glue archives; however, the current `ORDER`/recipe stamp and `--matches` logic must be extended so changes to the new source, pinned libirecovery revision, patch, and adapter source invalidate stale outputs correctly.
 - Do not add binaries to the app until the build recipe proves they are Android AArch64 PIEs with only allowed system NEEDED libraries, and the workflow verifies the APK actually contains them uncompressed/extractable in `nativeLibraryDir`.
 - The existing workflow is a manual dispatch / PR build workflow, not proof that a build has run for this research branch. No APK or successful Actions run is established by this inspection.
+
+## Pinned libirecovery adapter audit: Android blockers (2026-12-05)
+
+The reference adapter was inspected at the exact source pin used by its build script:
+
+- libirecovery revision: `93c117c29b1f6669bc4ceca8b84e1df06449fe33`
+- Inputs: `src/libirecovery.c`, `include/libirecovery.h`
+- Local patch inputs: `patch.py` and `transport.inc`
+- The upstream build script fetches the two raw files at that revision, inserts the transport helpers, and builds a macOS `.dylib`. It does not provide an Android build or an Android linker/runtime validation.
+
+The adapter is small enough to port without importing the Python runtime, but it is not safe to ship unchanged:
+
+1. **Socket I/O hardening:** `qio()` treats every interrupted or transient `send/recv` as a fatal transport error and calls `send()` with flags 0. The Android port should retry `EINTR`, use `MSG_NOSIGNAL` (or an equivalent process-safe SIGPIPE policy), and distinguish EOF from timeout and other errors. A peer closing a socket must not be allowed to terminate the app-service process.
+2. **Wire encoding:** the reference adapter copies native integer memory directly into RPC headers and transfer payloads. That happens to match little-endian arm64, but the Android port should use explicit little-endian read/write helpers for every u16/u32/i32 field, including the control and bulk 12-byte headers. This makes the wire contract independent of compiler alignment and host ABI.
+3. **Bounds before access:** validate operation-specific minimum payload sizes before reading the 12-byte control/bulk headers; require exact or explicitly permitted payload lengths; cap transfer lengths to the TCPUSB 32767-byte transaction limit (with deliberate chunking for larger restore uploads); and validate signed result/response lengths before allocation or copying.
+4. **Timeout behavior:** the reference uses one 30-second socket timeout for every RPC. The Android service needs bounded per-operation deadlines and cancellation tied to its owning worker, so a stuck transfer cannot indefinitely block stop/restart.
+5. **Patch reproducibility:** `patch.py` inserts code by searching for source function signatures and does not itself verify that the source files match the intended byte hashes or that the patch has not already been applied. The Android recipe must pin and verify both downloaded source files, validate each expected insertion point exactly once, and include the patch and adapter sources in its build-recipe stamp and Actions cache key.
+6. **Event thread lifecycle:** the adapter's event subscription creates a polling pthread and joins it during unsubscribe. The Android port must ensure unsubscribe is always reached on worker shutdown and that callback ownership cannot outlive the libirecovery context. Test repeated subscribe/unsubscribe, mode changes, bridge disconnect, and worker cancellation.
+
+### Build integration consequence
+
+Do not add the macOS `build.sh` to the Android workflow. Add a distinct ARM64 Android shared-library build step to `build-mobile-android.py`, using the already-built static libusb and libimobiledevice-glue archives and the existing NDK API 29 toolchain. Link with `-shared -fPIC`, hidden/default symbol visibility as appropriate, 16 KiB maximum page alignment, and only the approved Android system dependencies; inspect the resulting ELF `NEEDED` list and exported libirecovery API. Keep the recovery bridge executable and libirecovery shared library as separate artifacts: one owns the TCPUSB/RPC sockets, the other is the libirecovery client.
+
+The Actions cache currently keys the mobile-services output on `Android/native-services/lt_appservice.c`, `Android/packaging/**`, `build-support/dependencies.json`, and `build-support/patches/*`. Any new bridge source outside those paths must be added explicitly to the cache key. The workflow currently only checks and stages `liblt_appservice.so` and `libusbmuxd_qemu.so`; it must explicitly require, validate, stage, and inventory the new recovery artifacts before they can enter the APK.
+
+These are source-level porting findings. No native adapter, bridge, APK, or DFU/Recovery transition was built or tested by this audit.

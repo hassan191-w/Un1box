@@ -361,3 +361,40 @@ includes.
 These are source-level audit findings only. The adapter has not been compiled
 with the Android NDK in this repository, and no APK or device-mode transition
 has been tested.
+
+## Confirmed Android handoff simplification (2026-12-05)
+
+The existing `UsbBridge.start()` already starts the QEMU-only usbmuxd daemon and
+waits until both private sockets exist:
+- `qemu.sock`: the daemon's QEMU-facing raw USB stream listener, configured by
+  `USBMUXD_QEMU_ADDR`.
+- `mux.sock`: the separate libimobiledevice-facing mux socket.
+
+It also sets process-wide `IT_USB_TCP` to `qemu.sock`. This means the Android
+Recovery bridge does not need to start a second usbmuxd daemon or add a TCP
+adapter for the handoff.
+
+Lower-risk worker sequence:
+1. Start the existing `UsbBridge` exactly as today, so usbmuxd creates both
+   sockets and is ready to receive a handoff.
+2. Expose the worker's exact `qemu.sock` path from `UsbBridge` to the new
+   Recovery bridge (do not derive it from a guessed PID/path).
+3. Start the Recovery bridge with the QEMU TCPUSB listener, the private
+   libirecovery RPC socket, and that `qemu.sock` path as its handoff target.
+4. After both Recovery listeners report readiness, override `IT_USB_TCP` to
+   the Recovery TCPUSB listener before calling `Native.start()`. Keep
+   `mux.sock` unchanged for app services.
+5. When the live guest descriptor enters PID range `0x1290..0x12af`, the
+   Recovery bridge connects to the already-listening Unix `qemu.sock` and
+   relays the same TCPUSB stream bidirectionally. It must then stop parsing
+   USB frames and leave the opaque stream to usbmuxd.
+
+This preserves the existing daemon, pairing store, and app-service socket.
+Normal mode remains byte-for-byte on the current `IT_USB_TCP=qemu.sock` path.
+The new code only changes the DFU/Recovery worker's QEMU endpoint after the
+Recovery bridge is ready. The bridge must own the handoff connection and must
+never let QEMU and the Recovery bridge compete as readers of the same stream.
+
+The current `UsbBridge` implementation does not yet expose `qemu.sock` as a
+property, and no Recovery bridge exists. This is an integration design confirmed
+from source, not an implemented or tested handoff.

@@ -74,7 +74,7 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
     if ((endpoint & URW_USB_DIR_IN) && incoming.length) {
         rc = urw_recv_all(usb->fd, data, (size_t)incoming.length, timeout_ms);
         if (rc != URW_IO_OK)
-            return rc;
+            return urw_tcpusb_map_io(rc);
     }
     if (transferred)
         *transferred = (size_t)incoming.length;
@@ -116,7 +116,7 @@ int urw_tcpusb_hello(struct urw_tcpusb *usb, uint32_t timeout_ms)
                                  reply, sizeof(reply), URW_TCPUSB_FLAG_HELLO,
                                  timeout_ms, &received);
     if (rc != (int)sizeof(reply) || received != sizeof(reply))
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
     return urw_tcpusb_hello_decode(reply, received, &usb->max_transaction) == 0
         ? URW_IO_OK : URW_IO_ERROR;
 }

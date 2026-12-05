@@ -229,6 +229,17 @@ class EngineService : Service() {
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
                 return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
             }
+            // Recovery must never cold-start the guest and then kill its worker because firmware
+            // input is missing. Validate the exact IPSW before consuming this one-shot worker.
+            if (bootMode == "recovery") {
+                val requiredIpsw = File(IpswDownload.directory(this), "iPod2,1_3.1.3_7E18_Restore.ipsw")
+                if (!requiredIpsw.isFile || requiredIpsw.length() == 0L) {
+                    return Bundle().apply {
+                        putString("state", "failed")
+                        putString("error", "Recovery was not started: download the verified iPod touch 2G iOS 3.1.3 (7E18) IPSW first. Your normal iOS installation has not been changed.")
+                    }
+                }
+            }
             if (!started.tryConsume()) return status().apply {
                 putString("error", "Start and recovery require a fresh unused guest worker. Stop this worker first.")
             }

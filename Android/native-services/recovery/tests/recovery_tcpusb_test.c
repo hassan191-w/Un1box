@@ -140,7 +140,7 @@ static void *mock_device(void *opaque)
         assert(urw_get_le16(setup + 4) == 0x0409);
         send_reply(args->fd, 1, 0, 8, NULL);
         h = receive_header(args->fd);
-        assert(h.endpoint == 0x80 && h.length == 255);
+        assert(h.endpoint == 0x80 && h.length == 64);
         const uint8_t serial[] = {4, 3, 'A', 0};
         send_reply(args->fd, 1, 0x80, 4, serial);
         h = receive_header(args->fd);

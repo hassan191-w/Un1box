@@ -104,6 +104,7 @@ static irecv_error_t qopen(irecv_client_t *out, uint64_t ecid)
     if (!client) return IRECV_E_OUT_OF_MEMORY;
     client->mode = mode;
     irecv_load_device_info_from_iboot_string(client, data + 4);
+    client->device_info.pid = (uint16_t)mode;
     if (ecid && ecid != client->device_info.ecid) {
         irecv_close(client);
         return IRECV_E_NO_DEVICE;

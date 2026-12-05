@@ -142,7 +142,7 @@ private fun DeviceStage(host: GuestHost, screen: @Composable (Modifier) -> Unit)
             center = Offset(size.width / 2f, size.height * 0.94f), radius = size.width * 0.34f),
             topLeft = Offset(size.width * 0.16f, size.height * 0.88f), size = androidx.compose.ui.geometry.Size(size.width * 0.68f, size.height * 0.10f))
     }, contentAlignment = Alignment.Center) {
-        DeviceFrame(DeviceSkin.forBoard(host.selected?.board), enabled = host.running, button = host::button,
+        DeviceFrame(DeviceSkin.forBoard(host.selected?.board), enabled = host.sessionOwned, button = host::button,
             screen = screen, modifier = Modifier.fillMaxSize(), haptics = host.settings.haptics,
             pixels = screenPixels(host.selected?.board).takeIf { host.settings.scaling == ScreenScaling.PIXEL_PERFECT },
             multiple = host.settings.integerScale, realPxPerMm = host.settings.realPxPerMm(host.selected?.board))

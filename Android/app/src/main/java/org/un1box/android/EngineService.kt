@@ -229,11 +229,10 @@ class EngineService : Service() {
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
                 return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
             }
-            // Recovery must never cold-start the guest and then kill its worker because firmware
-            // input is missing. Validate the exact IPSW before consuming this one-shot worker.
+            // Validate the retained, signed iBSS before consuming the one-shot guest worker.
             if (bootMode == "recovery") {
                 try {
-                    N72RecoveryFirmware.requireAvailable(this)
+                    N72RecoveryFirmware.requireAvailable(this@EngineService)
                 } catch (failure: Throwable) {
                     return Bundle().apply {
                         putString("state", "failed")

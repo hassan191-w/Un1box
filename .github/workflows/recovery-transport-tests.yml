@@ -35,10 +35,13 @@ jobs:
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
+          set -euo pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
       - name: Cross-compile Recovery bridge for Android arm64
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
         shell: bash
         run: |
           set -euo pipefail

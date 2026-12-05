@@ -341,7 +341,7 @@ def main():
     readelf = tools / 'llvm-readelf'
     nm = tools / 'llvm-nm'
     for source, name in ((executable, 'libusbmuxd_qemu.so'), (helper, 'liblt_appservice.so'),
-                         (recovery_bridge, 'libusb_recovery_bridge.so')):
+                         (recovery_bridge, 'libusb_recovery_bridge.so'),\n                         (irecovery_binary, 'libirecovery_qemu.so')):
         unstripped = build / (name + '.unstripped')
         shutil.copyfile(source, unstripped)
         # Nothing from libtatsu or the curl stub may reach a shipped executable.

@@ -25,8 +25,7 @@ internal object N72RecoveryFirmware {
     fun imageFile(context: Context): File =
         File(File(context.filesDir, "recovery-firmware"), IMAGE_NAME)
 
-    @Suppress("UNUSED_PARAMETER")
-    fun stage(context: Context, ipsw: File): File {
+    fun stage(context: Context): File {
         val target = imageFile(context)
         val directory = target.parentFile ?: error("Recovery firmware directory is unavailable")
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create Recovery firmware directory" }

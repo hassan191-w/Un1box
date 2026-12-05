@@ -398,3 +398,30 @@ never let QEMU and the Recovery bridge compete as readers of the same stream.
 The current `UsbBridge` implementation does not yet expose `qemu.sock` as a
 property, and no Recovery bridge exists. This is an integration design confirmed
 from source, not an implemented or tested handoff.
+
+## First Android-side code staged (2026-12-05)
+
+The branch now contains a standalone C wire-format module at
+`Android/native-services/recovery/recovery_wire.h`. It encodes and decodes
+the packed 5-byte signed TCPUSB header, 8-byte RPC request/response headers,
+and 12-byte control/data payload headers using explicit little-endian helpers.
+The decoder rejects undefined negative TCPUSB status values and oversized RPC
+payloads. The tests cover NAK, STALL, maximum 32767-byte frame, invalid -4
+status, RPC bounds, and control/data header byte order.
+
+A strict host compile/run passed with:
+`cc -std=c11 -Wall -Wextra -Werror -pedantic`.
+
+The Android workflow now runs this standalone test before the mobile services
+build, and its mobile-services cache key includes the Recovery native source
+tree. This does not yet compile or package a Recovery service binary.
+
+`UsbBridge.kt` now exposes the existing daemon's private `qemu.sock` path as
+`qemuSocket`, setting it only after both sockets are ready and clearing it on
+stop. This is the handoff endpoint for the forthcoming bridge; no caller uses
+it yet, so normal startup behavior is unchanged.
+
+Remaining implementation gates: socket I/O with deadlines and EINTR handling,
+TCPUSB device-side bridge, libirecovery Android adapter/build recipe, worker
+process ownership/readiness, and mode-specific EngineService startup. No
+Recovery/DFU transition or APK build is claimed.

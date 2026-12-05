@@ -486,7 +486,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                                 CircularProgressIndicator(Modifier.size(34.dp), color = Ios6.Blue, strokeWidth = 3.dp)
                             }
                         }
-                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(),
+                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(), onSkipSetup = { overlay = null },
                             onPickFolder = { pickFolder.launch(null) }, onPickSystem = { pickSystem.launch(arrayOf("application/octet-stream", "*/*")) },
                             onPickRom = { pickRom.launch(arrayOf("application/octet-stream", "*/*")) },
                             onCreate = ::createDevice, onPrepare = { openPreparation() },

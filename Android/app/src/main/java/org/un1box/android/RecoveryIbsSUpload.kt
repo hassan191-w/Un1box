@@ -12,8 +12,7 @@ internal object RecoveryIbsSUpload {
 
     fun enterRecovery(context: Context, rpcSocket: String) {
         require(rpcSocket.isNotBlank()) { "The private Recovery RPC socket is unavailable." }
-        val binary = File(context.applicationInfo.nativeLibraryDir, "libirecovery_qemu.so")
-        check(binary.canExecute()) { "This build does not include the Android libirecovery uploader." }
+        val binary = AppNativeExecutable.stage(context, "libirecovery_qemu.so", "irecovery_qemu")
 
         val ipsw = File(IpswDownload.directory(context), "iPod2,1_3.1.3_7E18_Restore.ipsw")
         check(ipsw.isFile) { "The verified iOS 3.1.3 (7E18) IPSW is not available in this app's firmware folder." }

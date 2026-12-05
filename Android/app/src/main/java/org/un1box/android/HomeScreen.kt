@@ -110,6 +110,10 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
                 Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
                 Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
+                if (device?.board == "n72ap") {
+                    Ios6BarButton(icon = LtIcons.History, label = "Recovery", onClick = { host.bootMode("recovery") }, tag = "boot_recovery")
+                    Ios6BarButton(icon = LtIcons.Code, label = "DFU", onClick = { host.bootMode("dfu") }, tag = "boot_dfu")
+                }
             }
         },
         end = { StatusPill(host.status) })

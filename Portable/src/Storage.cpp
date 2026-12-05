@@ -2,6 +2,8 @@
 #include "Carrier.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <cstdio>
 #include <fcntl.h>
 #include <fstream>
 #ifdef __linux__
@@ -1742,6 +1744,16 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         const std::string board = d->lock.at("board").string();
         const auto route = lt::boot_route(board, d->lock);
         const bool n72 = route.family == lt::BootFamily::S5L8720, s5l8900 = route.family == lt::BootFamily::S5L8900;
+        // Boot-mode requests are made by the Android worker before Native.start(). Keep the
+        // request in the boot argv itself: QEMU's machine initializer must not depend on
+        // inheriting a process environment variable after native startup.
+        const char *requested_boot_mode = std::getenv("IT_BOOT_MODE");
+        const std::string boot_mode = requested_boot_mode ? requested_boot_mode : "normal";
+        lt::require(boot_mode == "normal" || boot_mode == "recovery" || boot_mode == "dfu",
+                    "IT_BOOT_MODE must be normal, recovery or dfu");
+        lt::require(boot_mode == "normal" || n72,
+                    "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap)",
+                    LT_UNSUPPORTED);
         // The iPhone 5 (Light Touch for Mac's BootRecipe.iPhone5): no die-id option, its Wi-Fi a USB
         // HSIC device given the identity's MAC, its modem's IMEI a -global, and multi-threaded TCG for its two cores.
         const bool a6 = board == "n42ap";
@@ -1770,9 +1782,18 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         auto option = [&](const std::string &k, const std::string &v) { machine += "," + k + "=" + escape(v); };
         if (n72) {
             option("boot-args", "amfi_allow_any_signature=1 cs_enforcement_disable=1");
-            option("direct-iboot", route.strategy == "iboot" ? (d->base / "iBoot.bin").string() : "");
+            // A boot-mode request must enter the emulated SecureROM, never the direct-iBoot
+            // shortcut. DFU appears from BootROM; Recovery additionally needs a real iBSS
+            // upload over the DFU transport (the Android uploader is a separate follow-up).
+            option("direct-iboot", boot_mode == "normal" && route.strategy == "iboot"
+                                      ? (d->base / "iBoot.bin").string() : "");
             option("direct-llb", "");
             option("bootrom", c->bootrom_path);
+            if (boot_mode != "normal") {
+                option("usb-attached", "on");
+                std::fprintf(stderr, "[IT_BOOT] requested=%s direct-iBoot=off; SecureROM path selected\\n",
+                             boot_mode.c_str());
+            }
             option("nor", (d->base / "nor.bin").string());
             if (!image_store)
                 option("nandrw", (d->state / "nand").string());

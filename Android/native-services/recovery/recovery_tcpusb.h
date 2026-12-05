@@ -4,6 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define URW_TCPUSB_NAK (-2)
+#define URW_TCPUSB_IO_ERROR (-100)
+#define URW_TCPUSB_TIMEOUT (-101)
+#define URW_TCPUSB_DISCONNECTED (-102)
+
 struct urw_tcpusb {
     int fd;
     uint8_t address;

@@ -317,7 +317,7 @@ def main():
                                 irecovery_source / 'tools/irecovery.c',
                                 '-o', irecovery_binary] + ldflags.split() + irecovery_pc + ['-pthread'], build)
     symbols = subprocess.check_output([str(nm), '--defined-only', str(irecovery_binary)], text=True) if False else ''
-    if not irecovery_binary.read_bytes().startswith(b'\\x7fELF'):
+    if not irecovery_binary.read_bytes().startswith(b'\x7fELF'):
         raise RuntimeError('Refuse to package a non-ELF libirecovery executable')
 
     # The helper.

@@ -105,7 +105,7 @@ index 0000000000..2222222222 100644
  
      if (!ipod_touch_time_env_alias(nms, &error_fatal) ||
          !ipod_touch_bt_env_aliases(nms, &error_fatal)) {
-@@ -2843,2 +2910,6 @@ static void ipod_touch_machine_init(MachineState *machine)
+@@ -2843,2 +2910,7 @@ static void ipod_touch_machine_init(MachineState *machine)
      ipod_touch_direct_boot_env_aliases(nms);
 +    if (nms->boot_mode == IT_BOOT_DFU) {
 +        /* DFU lives in SecureROM; iOS 3.x normally bypasses it via direct iBoot. */
@@ -113,7 +113,7 @@ index 0000000000..2222222222 100644
 +        nms->direct_llb[0] = '\0';
 +    }
      ipod_touch_audio_env_alias(nms);
-@@ -3412,7 +3483,13 @@ static void ipod_touch_machine_init(MachineState *machine)
+@@ -3412,7 +3484,13 @@ static void ipod_touch_machine_init(MachineState *machine)
      s_kbd_nms = nms;
      s_kbd_mt = spi4_state->mt;
      s_ap_machine = nms;

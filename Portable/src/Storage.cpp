@@ -1773,10 +1773,8 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
             // SysCfg and NVRAM, but blank the LLB/iBoot image area. Give QEMU a
             // separate writable copy so this boot-mode run cannot mutate normal state.
             std::string blanked_nor = lt::read_file(d->base / "nor.bin");
-            constexpr size_t image_begin = 0x8000;
-            constexpr size_t image_end = 0xfc000;
-            lt::require(blanked_nor.size() >= image_end, "N72 NOR image is too small for the SecureROM boot-mode layout");
-            std::fill(blanked_nor.begin() + image_begin, blanked_nor.begin() + image_end, static_cast<char>(0xff));
+            lt::require(lt::prepare_n72_secure_rom_nor(blanked_nor),
+                        "N72 NOR image is too small for the SecureROM boot-mode layout");
             const auto boot_nor = d->state / "boot-mode-nor.bin";
             const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
             lt::atomic_write(boot_nor, blanked_nor);

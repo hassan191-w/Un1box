@@ -464,3 +464,14 @@ Still unverified: the complete APK packaging workflow, launching the APK on the
 Android device, and an actual QEMU DFU-to-Recovery transition using the matching
 7E18 iBSS. The upstream 5F138 test remains architecture evidence only; it is not
 used as a substitute for the target firmware.
+
+## Recovery entry gate correction (2026-12-05)
+
+A source audit of the pinned libirecovery upload path confirmed that a genuine DFU-to-Recovery transition requires an iBSS upload after DFU enumeration. The current Android worker starts the SecureROM-backed USB transport but does not yet extract and upload the firmware-matched iBSS from the selected IPSW.
+
+The previous `recovery` boot-mode value selected the same SecureROM/USB-attached machine path as `dfu`; it did not perform an iBSS upload and therefore could misleadingly leave the guest in DFU while reporting a Recovery start. This is now fail-closed:
+- Android rejects a Recovery start before launching the USB bridge and reports the missing matching-iBSS uploader.
+- The portable boot-argv layer independently rejects `IT_BOOT_MODE=recovery` with `LT_UNSUPPORTED`.
+- A contract regression test asserts that normal and DFU may start without iBSS, while Recovery may not.
+
+This deliberately does **not** claim Recovery is implemented. The remaining implementation is a firmware-aware iBSS extractor for the selected 7E18 IPSW plus a DFU uploader using the pinned libirecovery transfer semantics, followed by descriptor-confirmed PID 0x1281 / iBoot identity validation. DFU remains the only non-normal boot path currently allowed to start.

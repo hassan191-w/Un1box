@@ -60,7 +60,9 @@ DAEMON_PATCHES = (  # applied in this order
 )
 HELPER = APP / 'Android/native-services/lt_appservice.c'
 RECOVERY = APP / 'Android/native-services/recovery'
-RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h', 'irecovery_transport.inc', 'patch-libirecovery.py', 'LGPL-2.1.txt'))\nIRECOVERY_COMMIT = '93c117c29b1f6669bc4ceca8b84e1df06449fe33'\nIRECOVERY_URL = 'https://github.com/libimobiledevice/libirecovery.git'
+RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h', 'irecovery_transport.inc', 'patch-libirecovery.py', 'LGPL-2.1.txt'))
+IRECOVERY_COMMIT = '93c117c29b1f6669bc4ceca8b84e1df06449fe33'
+IRECOVERY_URL = 'https://github.com/libimobiledevice/libirecovery.git'
 CURL_STUB = (HERE / 'curl-stub/curl/curl.h', HERE / 'curl-stub/curl_stub.c')
 DEFAULT_CACHE = Path.home() / 'Documents/LightTouch-Development/port-workspace/builds'
 

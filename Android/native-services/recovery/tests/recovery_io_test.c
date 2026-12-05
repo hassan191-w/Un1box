@@ -38,6 +38,11 @@ static void test_socket_io(void)
     close(sockets[0]);
     assert(urw_recv_all(sockets[1], received, 1, 100) == URW_IO_EOF);
     close(sockets[1]);
+
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    close(sockets[1]);
+    assert(urw_send_all(sockets[0], sent, 1, 100) == URW_IO_ERROR);
+    close(sockets[0]);
 }
 
 int main(void)

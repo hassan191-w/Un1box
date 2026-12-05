@@ -57,6 +57,7 @@ class EngineService : Service() {
     private val profileCapture by lazy { ProfileCapture(applicationContext, ::observations) }
     private val performanceSampler by lazy { WorkerPerformanceSampler(applicationContext) }
     private val usb by lazy { UsbBridge(applicationContext) }
+    private val recovery by lazy { RecoveryBridge(applicationContext) }
     // The daemon's parent-death signal follows the thread that forked it, so fork from one that never exits.
     private val usbThread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "usb-bridge") }
     @Volatile private var usbError = ""
@@ -230,6 +231,15 @@ class EngineService : Service() {
             // Before the engine starts: its USB controller dials the bridge when the guest brings the port up.
             usbError = usbThread.submit<String?> { usb.start(recordId, appPairs = row?.getOrNull(2) == "n42ap",
                 pairingSeed = File(libraryRoot, "records/$recordId/base/pairing").takeIf { it.isDirectory }) }.get() ?: ""
+            if (bootMode != "normal") {
+                if (usbError.isNotEmpty())
+                    throw IllegalStateException("DFU/Recovery requires the guest USB bridge: $usbError")
+                val qemuSocket = usb.qemuSocket
+                    ?: throw IllegalStateException("The QEMU USB handoff socket was not created.")
+                val recoveryError = usbThread.submit<String?> { recovery.start(qemuSocket) }.get()
+                if (!recoveryError.isNullOrEmpty())
+                    throw IllegalStateException(recoveryError)
+            }
             val reduceAppSwitchPauses = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
                 .getBoolean("reduceAppSwitchPauses", true)
             val flushCodeCacheOnApp = if (reduceAppSwitchPauses) "off" else "on"
@@ -961,7 +971,7 @@ class EngineService : Service() {
         return Notification.Builder(this, "guest").setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(deviceName.ifEmpty { "Un1box" }).setContentText(text).setContentIntent(launch).setOngoing(true).build()
     }
-    override fun onDestroy() { detailedTimingThread.shutdownNow(); usb.stop(); performanceSampler.close(); alive.set(false); Native.cancelInput(); stopAudioOutput(); stopCamera(); super.onDestroy() }
+    override fun onDestroy() { detailedTimingThread.shutdownNow(); recovery.stop(); usb.stop(); performanceSampler.close(); alive.set(false); Native.cancelInput(); stopAudioOutput(); stopCamera(); super.onDestroy() }
 
 }
 

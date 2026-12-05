@@ -24,9 +24,7 @@ The reference operations are:
 | 3 | USB bulk/interrupt transfer |
 | 4 | USB bus reset |
 
-The TCPUSB packet header is six bytes: address u8, endpoint u8, flags u8, transfer length i16
-(little-endian), followed by OUT data when applicable. A negative transfer result of -2 means
-NAK/retry; other negative values are USB errors.
+The TCPUSB packet header is **five bytes**: address u8, endpoint u8, flags u8, signed transfer length i16 little-endian, followed by OUT data when applicable. A negative reply length of -2 means NAK/retry; -1 is NODEV and -3 is STALL.
 
 ## Android port requirements
 
@@ -107,19 +105,14 @@ Important QEMU detail: IT_USB_TCP accepts either host:port or an absolute Unix s
 
 
 
-## Newly verified protocol conformance blocker (2026-12-05)
+## Verified TCPUSB protocol requirements and reference-helper status (2026-12-05)
 
-The pinned engine's canonical `docs/tcp-usb-protocol.md` is authoritative and corrects an earlier shorthand in this note: the TCPUSB frame header is **5 bytes**, not 6: packed `addr:u8, ep:u8, flags:u8, length:i16-le`. The Python reference `tcp_usb.py` uses `struct.Struct('<BBBh')`, which is also 5 bytes.
+The pinned engine's canonical `docs/tcp-usb-protocol.md` and matching header define a **5-byte** packed frame: `addr:u8, ep:u8, flags:u8, length:i16-le`. The Python reference uses `struct.Struct('<BBBh')`, confirming the same layout.
 
-More importantly, the checked-in `contrib/ipod-restore/tcp_usb.py` / `usb_recovery_bridge.py` do not visibly implement the canonical handshake/event sequence:
-- Protocol spec requires first exchange: IN request on endpoint `0x7f`, hello flag, length >= 12; validate magic `0x42535554`, version 1, and max transaction.
-- Required sequence is `hello -> reset -> guest programs DCFG/EP0 -> enumdone -> SETUP on EP0`.
-- The Python helper's `device_descriptor(reset=True)` sends reset and then starts descriptor requests; it does not issue hello or enumdone.
-- Its control helper directly sends SETUP/data/status packets, but does not signal enumdone as a distinct event before EP0 setup.
+The canonical host sequence is `hello -> reset -> guest programs DCFG/EP0 -> enumdone -> SETUP on EP0`. The device implements the hello response on endpoint `0x7f`, with magic `0x42535554`, protocol version 1 and maximum transaction 32767. The device source explicitly preserves compatibility with hosts that do not send hello, but an Android implementation should perform and validate the handshake as specified.
 
-Therefore, do not copy that Python helper literally as the Android implementation and do not call its apparent validation proof a full conformance proof against the canonical current protocol without reconciling this discrepancy. The N72 research note records a successful private run, but this source-level mismatch means the precise helper/version/test path must be recovered before claiming the same behavior can be reproduced on Android.
+**Correction to an earlier investigation:** the checked-in Python `TCPUSB.device_descriptor(reset=True)` does send both reset and enumdone flags, in that order, with a 50 ms delay between them. It does not omit enumdone. The helper then issues the device-descriptor request. Therefore the earlier claim that this helper skipped enumdone was wrong and is withdrawn.
 
-Implementation acceptance tests must cover: 5-byte framing and signed little-endian length; mandatory hello and strict validation; NAK (-2) retry; fatal NODEV (-1) and surfaced STALL (-3); reset then enumdone ordering; SET_ADDRESS reflected in reply addr; 32767-byte ceiling; short OUT/ZLP semantics; partial IN semantics; TCP_NODELAY; and a real-ROM DFU -> matching-build iBSS -> Recovery PID/mode transition. Keep this as a hard gate before wiring the new service into EngineService.
+A remaining point to validate is whether the fixed 50 ms delay reliably allows the guest to program DCFG/EP0 before enumdone on all target boots. The protocol specification requires that ordering; the helper does not explicitly observe a guest-ready signal before sending enumdone. Treat this as a timing/robustness test, not a proven defect.
 
-
-Protocol nuance from the device implementation: the device answers a valid hello but does not enforce that every host sends one; the source comment says a new device remains compatible with a host that never asks. The canonical document nevertheless specifies hello as the host's first exchange, so Android should implement and validate it. The more consequential source-level discrepancy is the missing explicit `enumdone` event in the checked-in Python enumeration path: the device raises its ENUMDONE interrupt only when that flag is sent, and the canonical sequence places it before EP0 SETUP. Confirm the exact successful test helper used for the recorded N72 result rather than assuming the checked-in helper is the one that produced it.
+Implementation acceptance tests must cover: 5-byte framing and signed little-endian length; hello validation; NAK (-2) retry; NODEV (-1) and STALL (-3); reset/guest-ready/enumdone ordering; SET_ADDRESS reflected in reply addr; 32767-byte ceiling; short OUT/ZLP semantics; partial IN semantics; TCP_NODELAY; and a real-ROM DFU -> matching-build iBSS -> Recovery PID/mode transition. Keep these as gates before wiring the service into EngineService.

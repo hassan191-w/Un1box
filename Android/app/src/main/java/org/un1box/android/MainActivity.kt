@@ -552,7 +552,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun bootMode(mode: String) {
         if (mode != "recovery") { startGuest(bootMode = mode); return }
         val device = selected
-        if (device?.board != "n72ap" || device.build != "7E18") {
+        if (device == null || device.board != "n72ap" || device.build != "7E18") {
             error = "Automatic Recovery requires the iPod touch 2G with iOS 3.1.3 (7E18)."
             return
         }
@@ -565,7 +565,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         val cached = File(IpswDownload.directory(this), "iPod2,1_3.1.3_7E18_Restore.ipsw")
         val selectedIpsw = prep.ipswPath.takeIf {
             prep.ipswFor == "n72ap-7E18" && File(it).isFile
-        }?.let(::File) ?: cached.takeIf { it.isFile }
+        }?.let { File(it) } ?: cached.takeIf { it.isFile }
         if (selectedIpsw == null) {
             error = "Recovery needs the signed 7E18 IPSW once to retain its iBSS. Open Prepare, choose the iPod touch 2G iOS 3.1.3 IPSW, then retry Recovery. Your existing device data is unchanged."
             return

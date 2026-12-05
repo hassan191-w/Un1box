@@ -312,6 +312,8 @@ def main():
     irecovery_binary = build / 'irecovery_qemu'
     run([cc] + flags.split() + ['-std=gnu11', '-DIRECV_STATIC',
                                 '-DPACKAGE_VERSION="qemu-93c117c"',
+                                '-DPACKAGE_URL="https://github.com/libimobiledevice/libirecovery"',
+                                '-DPACKAGE_BUGREPORT="https://github.com/libimobiledevice/libirecovery/issues"',
                                 '-I', irecovery_source / 'include',
                                 '-fPIE', '-pie', patched_source,
                                 irecovery_source / 'tools/irecovery.c',

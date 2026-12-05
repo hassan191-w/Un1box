@@ -87,7 +87,7 @@ index 0000000000..2222222222 100644
  {
  	IPodTouchMachineState *nms = opaque;
 @@ -2835,6 +2890,18 @@ static void ipod_touch_machine_init(MachineState *machine)
-	MemoryRegion *sysmem;
+ 	MemoryRegion *sysmem;
      AddressSpace *nsas;
      ARMCPU *cpu;
 +    const char *boot_mode = getenv("IT_BOOT_MODE");

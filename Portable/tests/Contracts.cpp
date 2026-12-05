@@ -4,6 +4,7 @@
 #include "../src/MotionClock.hpp"
 #include "../src/Base64.hpp"
 #include "../src/Elapsed.hpp"
+#include "../src/BootMode.hpp"
 #include "../src/Lifecycle.hpp"
 #include <zlib.h>
 #include <algorithm>
@@ -47,6 +48,11 @@ static std::string sha_file(const fs::path &p) {
     return h;
 }
 int main() {
+    assert(lt::boot_mode_can_start_without_ibss("normal"));
+    assert(lt::boot_mode_can_start_without_ibss("dfu"));
+    assert(!lt::boot_mode_can_start_without_ibss("recovery"));
+    assert(lt::boot_mode_unavailable_reason("recovery") != nullptr);
+    assert(lt::boot_mode_unavailable_reason("dfu") == nullptr);
     {
         std::array<int16_t, 8192> output{};
         output[0] = 123;

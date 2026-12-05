@@ -434,7 +434,7 @@ impl N72Board {
         let mut modes = Vec::new();
         if opt("jailbreak") == Some(true) {
             let bootstrap = c.cydia.clone().ok_or_else(|| crate::internal!("jailbreak: no Cydia bootstrap"))?;
-            let jb = crate::cydia::install_jailbreak(ed, &bootstrap, tools)?;
+            let jb = crate::cydia::install_jailbreak(ed, &bootstrap, tools, false)?;
             report.insert("afc2".into(), json!(jb.afc2));
             report.insert("cydia".into(), json!(jb.cydia));
             modes = jb.modes;
@@ -541,11 +541,8 @@ impl Board for N72Board {
     }
 
     fn check(&mut self, c: &mut Context) -> Result<()> {
-        // Cydia's first boot installs Substrate, whose launchd hook (cynject from /etc/launchd.conf) then hangs
-        // launchctl on every later boot of this machine (docs/TODO.md): no jailbreak on the 2G until that is solved.
-        if self.recipe.option("jailbreak") == Some(true) {
-            return Err(crate::unsupported!("{}: no jailbreak on the iPod touch 2G yet", c.e().id));
-        }
+        // The 2G uses the Cydia + AFC2 bootstrap without MobileSubstrate. Substrate's
+        // cynject launchd hook hangs launchctl on later boots of this machine.
         self.bootrom = bootrom_path(c.o.bootrom.as_deref(), &c.o.helper_path);
         if self.data_protection {
             if self.bootrom.is_none() {

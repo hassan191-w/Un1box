@@ -25,6 +25,9 @@ def main():
         assert text.count(PIN) == count, f'{name}: inconsistent engine pin'
         assert not re.search(r"(?:default: perf\b|\|\| 'perf')", text), name
     assert '+serial 49\n' in PATCHES[0].read_text()
+    boot_modes = (ROOT / 'ci/engine-patches/0004-engine-ipod-boot-modes.patch').read_text()
+    assert 'if (nms->boot_mode != IT_BOOT_NORMAL)' in boot_modes, \
+        'Recovery and DFU must both bypass the direct-iBoot shortcut'
     print('workflow defaults and guest serial agree')
     if args.engine:
         with tempfile.TemporaryDirectory() as temp:

@@ -434,3 +434,33 @@ EOF, and a closed-peer send without process termination. The wire codec also
 validates the 12-byte TCPUSB capability hello (magic, version, reserved field,
 and maximum transaction size); this handshake is required by the pinned QEMU
 TCPUSB device revision.
+
+## Native implementation and CI state (2026-12-05)
+
+The research branch now includes the native transport path:
+- `recovery_wire.h`: explicit little-endian RPC/TCPUSB framing and capability validation.
+- `recovery_io.h`: deadline-aware socket I/O with EINTR/EAGAIN handling and EOF distinction.
+- `recovery_tcpusb.c/.h`: hello, signed frame handling, NAK retry, EP0 control stages,
+  reset/enumdone settling, descriptor/configuration enumeration, and serial decoding.
+- `recovery_bridge.c`: private RPC listener, loopback TCPUSB listener, operations 1–4,
+  mode-driven query, 16 KiB bulk OUT chunking, and opaque bidirectional Restore handoff.
+- `RecoveryBridge.kt`: worker-owned child process and readiness gate. It overrides
+  `IRECV_QEMU_SOCKET` and `IT_USB_TCP` only for non-normal modes and restores the
+  existing usbmuxd QEMU endpoint on shutdown.
+- `EngineService.kt`: starts the Recovery service after the existing usbmuxd daemon
+  and before `Native.start()`; non-normal startup fails closed if either service is
+  unavailable. Normal mode retains the existing USB startup path.
+- `build-mobile-android.py` and the Android APK workflow stage
+  `libusb_recovery_bridge.so` alongside the existing native services.
+
+The dedicated CI run `47537161651` completed successfully. It compiled and ran the
+host tests, installed the pinned Android NDK, cross-compiled the bridge for Android
+arm64/API 29, checked its ELF interpreter/dependencies, and syntax-checked the
+mobile-services build recipe. Tests include full DFU enumeration, descriptor and
+serial parsing, RPC control/bulk/reset, large bulk chunk boundaries, PID-driven
+Restore handoff, and bidirectional byte-stream relay.
+
+Still unverified: the complete APK packaging workflow, launching the APK on the
+Android device, and an actual QEMU DFU-to-Recovery transition using the matching
+7E18 iBSS. The upstream 5F138 test remains architecture evidence only; it is not
+used as a substitute for the target firmware.

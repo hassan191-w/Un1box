@@ -155,13 +155,29 @@ fn sha1_file(path: &Path) -> Result<String> {
 /// through SpringBoard's DYLD_INSERT_LIBRARIES: 3.x hands that variable on to the apps SpringBoard launches, and cydo
 /// (Cydia's root helper) refuses a parent whose job has any DYLD_ variable, so Cydia could neither install nor link
 /// its sources.
-pub fn install_jailbreak(system: &mut Editor, bootstrap: &Path, typein_by_substrate: bool) -> Result<Jailbreak> {
+pub fn install_jailbreak(system: &mut Editor, bootstrap: &Path, typein_by_substrate: bool, include_substrate: bool) -> Result<Jailbreak> {
     let (afc2_line, afc2_root) = install_afc2(system)?;
-    let cydia = install_cydia(system, bootstrap)?;
+    let cydia = install_cydia(system, bootstrap, include_substrate)?;
     let mut root = afc2_root;
     root.extend(cydia.root);
     let typein = "usr/lib/it_typein.dylib";
-    if typein_by_substrate && system.exists(typein) && system.exists("Library/MobileSubstrate") {
+    if !include_substrate && system.exists(typein) {
+        // Cydia's cydo refuses a SpringBoard parent carrying DYLD_INSERT_LIBRARIES.
+        // The 2G's stable Cydia-only jailbreak therefore leaves the optional input helper unloaded.
+        plistedit::rewrite(system, SPRINGBOARD_JOB, |d| {
+            if d.get("Label").and_then(Value::as_string) != Some("com.apple.SpringBoard") {
+                return Err(crate::unsupported!("{SPRINGBOARD_JOB}: not SpringBoard's job"));
+            }
+            let env = plistedit::dict(d, "EnvironmentVariables");
+            let libs: Vec<String> = env.get("DYLD_INSERT_LIBRARIES").and_then(Value::as_string).unwrap_or("")
+                .split(':').filter(|l| !l.is_empty() && *l != format!("/{typein}"))
+                .map(str::to_string).collect();
+            if libs.is_empty() { env.remove("DYLD_INSERT_LIBRARIES"); }
+            else { env.insert("DYLD_INSERT_LIBRARIES".into(), Value::String(libs.join(":"))); }
+            Ok(())
+        })?;
+    }
+    if include_substrate && typein_by_substrate && system.exists(typein) && system.exists("Library/MobileSubstrate") {
         plistedit::rewrite(system, SPRINGBOARD_JOB, |d| {
             if d.get("Label").and_then(Value::as_string) != Some("com.apple.SpringBoard") {
                 return Err(crate::unsupported!("{SPRINGBOARD_JOB}: not SpringBoard's job"));
@@ -367,7 +383,7 @@ fn extract(ed: &mut Editor, m: &Member) -> Result<()> {
 /// the log line and the volume paths to make root's and mobile's: what it added, mobile's under
 /// /private/var/mobile, root's elsewhere (its symbolic links too). `modes`: the set-user-ID and set-group-ID files it
 /// added (cydo, su, login, passwd) with their archive modes, which tar, not run as root, doesn't restore.
-pub fn install_cydia(system: &mut Editor, bootstrap: &Path) -> Result<Cydia> {
+pub fn install_cydia(system: &mut Editor, bootstrap: &Path, include_substrate: bool) -> Result<Cydia> {
     let exists = |ed: &Editor, rel: &str| matches!(ed.lstat(rel), Ok(Some(_)));
     let is_link = |ed: &Editor, rel: &str| matches!(ed.lstat(rel), Ok(Some(m)) if m.kind == Kind::Symlink);
     // Substrate on 3.x to 6.x, HTTPatch on 3.x
@@ -378,7 +394,7 @@ pub fn install_cydia(system: &mut Editor, bootstrap: &Path) -> Result<Cydia> {
         .and_then(|v| v.split('.').next().and_then(|m| m.parse().ok()))
         .unwrap_or(0);
     let dir = bootstrap.parent().unwrap_or(Path::new(""));
-    let packages: Vec<PathBuf> = [(FILES[0].0, true), (FILES[1].0, (3..=6).contains(&major)), (FILES[2].0, major == 3)]
+    let packages: Vec<PathBuf> = [(FILES[0].0, true), (FILES[1].0, include_substrate && (3..=6).contains(&major)), (FILES[2].0, major == 3)]
         .into_iter()
         .filter(|p| p.1)
         .map(|p| dir.join(p.0))
@@ -667,7 +683,7 @@ mod tests {
         let dir = TempDir::new("lands");
         let (_s, mut ed) = Scratch::new("cydia");
         firmware(&mut ed, None, None);
-        let r = install_cydia(&mut ed, &bootstrap_in(&dir.0)).unwrap();
+        let r = install_cydia(&mut ed, &bootstrap_in(&dir.0), true).unwrap();
         assert_eq!(ed.read("Applications/Cydia.app/Cydia").unwrap(), b"cydia");
         assert_eq!(ed.read(AFCD).unwrap(), b"stock afcd", "a file the firmware has is kept");
         assert_eq!(get_plist(&ed, SPRINGBOARD_PREFS).get("SBShowNonDefaultSystemApps").and_then(Value::as_boolean), Some(true));
@@ -702,7 +718,7 @@ mod tests {
         let dir = TempDir::new("sources");
         let (_s, mut ed) = Scratch::new("cydia");
         firmware(&mut ed, None, None);
-        let r = install_cydia(&mut ed, &bootstrap_in(&dir.0)).unwrap();
+        let r = install_cydia(&mut ed, &bootstrap_in(&dir.0), true).unwrap();
         let plist = get_plist(&ed, METADATA);
         assert_eq!(plist.get("Version").and_then(Value::as_signed_integer), Some(1));
         let sources = plist.get("Sources").and_then(Value::as_dictionary).unwrap();
@@ -732,7 +748,7 @@ mod tests {
         let dir = TempDir::new("prefs");
         let (_s, mut ed) = Scratch::new("cydia");
         firmware(&mut ed, Some(plistedit::dictionary([("SBAutoLockTime", 60.into())])), None);
-        let r = install_cydia(&mut ed, &bootstrap_in(&dir.0)).unwrap();
+        let r = install_cydia(&mut ed, &bootstrap_in(&dir.0), true).unwrap();
         let prefs = get_plist(&ed, SPRINGBOARD_PREFS);
         assert_eq!(prefs.get("SBShowNonDefaultSystemApps").and_then(Value::as_boolean), Some(true));
         assert_eq!(prefs.get("SBAutoLockTime").and_then(Value::as_signed_integer), Some(60));
@@ -746,7 +762,7 @@ mod tests {
             let dir = TempDir::new("version");
             let (_s, mut ed) = Scratch::new("cydia");
             firmware(&mut ed, None, Some(version));
-            let r = install_cydia(&mut ed, &bootstrap_in(&dir.0)).unwrap();
+            let r = install_cydia(&mut ed, &bootstrap_in(&dir.0), true).unwrap();
             let major: u32 = version[..1].parse().unwrap();
             let auto = "private/var/root/Media/Cydia/AutoInstall/";
             for (deb, wanted) in [("mobilesubstrate_fix.deb", (3..=6).contains(&major)), ("cydiahttpatch-1.0.deb", major == 3)] {
@@ -791,7 +807,7 @@ mod tests {
         plistedit::dict(&mut job, "EnvironmentVariables")
             .insert("DYLD_INSERT_LIBRARIES".into(), "/usr/lib/it_typein.dylib:/usr/lib/it_pbd.dylib".into());
         put_plist(&mut ed, SPRINGBOARD_JOB, job, Format::Xml);
-        let jb = install_jailbreak(&mut ed, &bootstrap_in(&dir.0), true).unwrap();
+        let jb = install_jailbreak(&mut ed, &bootstrap_in(&dir.0), true, true).unwrap();
         let job = get_plist(&ed, SPRINGBOARD_JOB);
         let env = job.get("EnvironmentVariables").and_then(Value::as_dictionary).unwrap();
         assert_eq!(env.get("DYLD_INSERT_LIBRARIES").and_then(Value::as_string), Some("/usr/lib/it_pbd.dylib"));

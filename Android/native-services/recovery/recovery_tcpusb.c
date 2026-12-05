@@ -13,7 +13,14 @@
 #define URW_TCPUSB_EP_CONTROL   0x7fu
 #define URW_USB_DIR_IN          0x80u
 #define URW_USB_EP0_PACKET      64u
-#define URW_USB_NAK             (-2)
+static int urw_tcpusb_map_io(int result)
+{
+    if (result == URW_IO_TIMEOUT)
+        return URW_TCPUSB_TIMEOUT;
+    if (result == URW_IO_EOF)
+        return URW_TCPUSB_DISCONNECTED;
+    return URW_TCPUSB_IO_ERROR;
+}
 
 static void urw_sleep_one_ms(void)
 {
@@ -34,19 +41,19 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
     if (transferred)
         *transferred = 0;
     if (!usb || usb->fd < 0 || length > URW_MAX_TCPUSB_TRANSFER ||
-        (length && !data) || (!length && data && (endpoint & URW_USB_DIR_IN)))
-        return URW_IO_ERROR;
+        (length && !data) || (usb->max_transaction && length > usb->max_transaction))
+        return URW_TCPUSB_IO_ERROR;
 
     outgoing.address = usb->address;
     outgoing.endpoint = endpoint;
     outgoing.flags = flags;
     outgoing.length = (int16_t)length;
     if (urw_tcpusb_encode(request, &outgoing) != 0)
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
 
     rc = urw_send_all(usb->fd, request, sizeof(request), timeout_ms);
     if (rc != URW_IO_OK)
-        return rc;
+        return urw_tcpusb_map_io(rc);
     if (!(endpoint & URW_USB_DIR_IN) && length) {
         rc = urw_send_all(usb->fd, data, length, timeout_ms);
         if (rc != URW_IO_OK)
@@ -57,13 +64,13 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
         return rc;
     if (urw_tcpusb_decode(&incoming, response) != 0 ||
         incoming.endpoint != endpoint)
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
 
     usb->address = incoming.address;
     if (incoming.length < 0)
         return incoming.length;
     if ((uint16_t)incoming.length > length)
-        return URW_IO_ERROR;
+        return URW_TCPUSB_IO_ERROR;
     if ((endpoint & URW_USB_DIR_IN) && incoming.length) {
         rc = urw_recv_all(usb->fd, data, (size_t)incoming.length, timeout_ms);
         if (rc != URW_IO_OK)
@@ -85,14 +92,14 @@ int urw_tcpusb_transfer(struct urw_tcpusb *usb, uint8_t endpoint,
     for (;;) {
         int64_t now = urw_monotonic_ms();
         if (now < 0)
-            return URW_IO_ERROR;
+            return URW_TCPUSB_IO_ERROR;
         if (now > deadline)
-            return URW_IO_TIMEOUT;
+            return URW_TCPUSB_TIMEOUT;
         uint32_t remaining = (uint32_t)(deadline - now);
         size_t count = 0;
         int rc = urw_tcpusb_packet(usb, endpoint, flags, data, length,
                                    remaining, &count);
-        if (rc != URW_USB_NAK) {
+        if (rc != URW_TCPUSB_NAK) {
             if (rc >= 0 && transferred)
                 *transferred = count;
             return rc;

@@ -1,6 +1,7 @@
 package org.un1box.android
 
 import android.content.Context
+import android.system.Os
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -28,8 +29,8 @@ internal object N72RecoveryFirmware {
                 }
             }
             check(sha1(temporary) == EXPECTED_SHA1) { "Staged N72 iBSS failed its SHA-1 check" }
-            if (target.exists()) check(target.delete()) { "Cannot replace the previous N72 iBSS" }
-            check(temporary.renameTo(target)) { "Cannot publish the verified N72 iBSS" }
+            Os.rename(temporary.absolutePath, target.absolutePath)
+            check(target.isFile && sha1(target) == EXPECTED_SHA1) { "Published N72 iBSS failed verification" }
             return target
         } finally {
             temporary.delete()

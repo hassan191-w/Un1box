@@ -142,6 +142,43 @@ int main(void)
     assert(result == 0 && bridge.usb.address == 0);
     finish_rpc_case(&bridge, sockets, thread);
 
+    /* The Restore handoff must relay the same live byte stream in both directions. */
+    bridge.tcp_listener = -1;
+    snprintf(bridge.handoff_path, sizeof(bridge.handoff_path),
+             "/tmp/un1box-recovery-handoff-%ld.sock", (long)getpid());
+    unlink(bridge.handoff_path);
+    int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(listener >= 0);
+    struct sockaddr_un unix_address;
+    memset(&unix_address, 0, sizeof(unix_address));
+    unix_address.sun_family = AF_UNIX;
+    memcpy(unix_address.sun_path, bridge.handoff_path,
+           strlen(bridge.handoff_path) + 1);
+    assert(bind(listener, (struct sockaddr *)&unix_address, sizeof(unix_address)) == 0);
+    assert(listen(listener, 1) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    bridge.guest_fd = sockets[0];
+    bridge.usb.fd = sockets[0];
+    bridge.connected = true;
+    assert(handoff_to_usbmuxd(&bridge) == 0);
+    assert(bridge.handed_off && bridge.guest_fd == -1 && bridge.usb.fd == -1);
+    int mux_fd = accept(listener, NULL, NULL);
+    assert(mux_fd >= 0);
+    const uint8_t from_qemu[] = "qemu-stream";
+    uint8_t received[32] = {0};
+    assert(urw_send_all(sockets[1], from_qemu, sizeof(from_qemu), 2000) == URW_IO_OK);
+    assert(urw_recv_all(mux_fd, received, sizeof(from_qemu), 2000) == URW_IO_OK);
+    assert(memcmp(received, from_qemu, sizeof(from_qemu)) == 0);
+    const uint8_t from_mux[] = "usbmuxd-stream";
+    memset(received, 0, sizeof(received));
+    assert(urw_send_all(mux_fd, from_mux, sizeof(from_mux), 2000) == URW_IO_OK);
+    assert(urw_recv_all(sockets[1], received, sizeof(from_mux), 2000) == URW_IO_OK);
+    assert(memcmp(received, from_mux, sizeof(from_mux)) == 0);
+    close(sockets[1]);
+    close(mux_fd);
+    close(listener);
+    unlink(bridge.handoff_path);
+
     pthread_mutex_destroy(&bridge.lock);
     puts("recovery RPC bridge tests passed");
     return 0;

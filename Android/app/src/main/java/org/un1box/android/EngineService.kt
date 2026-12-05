@@ -198,17 +198,21 @@ class EngineService : Service() {
         }.toTypedArray()
         override fun select(recordId: String): String = Native.select(File(filesDir, "library").absolutePath, recordId)
         override fun start(recordId: String): Bundle = startRecord(recordId, coldRecovery = false)
+        override fun startBootMode(recordId: String, mode: String): Bundle {
+            require(mode == "recovery" || mode == "dfu") { "Boot mode must be recovery or dfu" }
+            return startRecord(recordId, coldRecovery = false, bootMode = mode)
+        }
         override fun recoverStart(recordId: String): Bundle = startRecord(recordId, coldRecovery = true)
         /** A Java failure here used to kill the worker with nothing written; now it says what it was. */
-        private fun startRecord(recordId: String, coldRecovery: Boolean): Bundle = try {
-            startRecordOrThrow(recordId, coldRecovery)
+        private fun startRecord(recordId: String, coldRecovery: Boolean, bootMode: String = "normal"): Bundle = try {
+            startRecordOrThrow(recordId, coldRecovery, bootMode)
         } catch (failure: Throwable) {
             val message = ("The emulator couldn't start: " + (failure.message ?: failure.javaClass.simpleName)).take(4096)
             error = message
             persistStopError(message)
             Bundle().apply { putString("state", "failed"); putString("error", message) }
         }
-        private fun startRecordOrThrow(recordId: String, coldRecovery: Boolean): Bundle {
+        private fun startRecordOrThrow(recordId: String, coldRecovery: Boolean, bootMode: String): Bundle {
             if (stopping.get()) return Bundle().apply {
                 putString("state", "stopping"); putString("error", "This worker is disposing; recovery and Start require a fresh worker.")
             }
@@ -218,6 +222,9 @@ class EngineService : Service() {
             val libraryRoot = File(filesDir, "library").absolutePath
             sessionRecord = recordId
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
+            if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
+                return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
+            }
             deviceName = row?.getOrNull(1) ?: ""
             foreground()
             // Before the engine starts: its USB controller dials the bridge when the guest brings the port up.
@@ -254,13 +261,19 @@ class EngineService : Service() {
             cameraWanted = false
             cameraError = ""
             android.system.Os.setenv("IT_CAMERA", if (cameraWanted) "1" else "0", true)
-            error = if (coldRecovery) Native.recoverStart(libraryRoot, recordId, headphones) else Native.start(libraryRoot, recordId, headphones)
+            error = if (bootMode == "normal") {
+                if (coldRecovery) Native.recoverStart(libraryRoot, recordId, headphones) else Native.start(libraryRoot, recordId, headphones)
+            } else {
+                android.system.Os.setenv("IT_BOOT_MODE", bootMode, true)
+                try { Native.start(libraryRoot, recordId, headphones) }
+                finally { android.system.Os.unsetenv("IT_BOOT_MODE") }
+            }
             if (error.isEmpty()) {
                 File(filesDir, "worker-stop-error.txt").delete()
                 startCamera()
                 if (!userPaused && !stopping.get()) startAudioOutput()
             }
-            AppLog.i("Engine ${if (coldRecovery) "recovery" else "start"} of ${recordId.take(8)}: " + error.ifEmpty { "started" } +
+            AppLog.i("Engine ${if (bootMode != "normal") bootMode else if (coldRecovery) "recovery" else "start"} of ${recordId.take(8)}: " + error.ifEmpty { "started" } +
                 " (graphics ${Native.status().getOrNull(5) ?: "?"}, USB ${usbError.ifEmpty { "ok" }}, app pauses $flushCodeCacheOnApp, headphones $headphones)")
             val response = status()
             if (error.isNotEmpty()) Handler(mainLooper).postDelayed({

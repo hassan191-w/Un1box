@@ -1221,7 +1221,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                         // so the later Recovery path does not depend on a file that preparation discards.
                         if (needsN72RecoveryAsset && ipsw.isNotBlank()) {
                             try {
-                                val retained = N72RecoveryFirmware.stage(this@MainActivity, File(ipsw))
+                                val retained = N72RecoveryFirmware.stage(this@MainActivity)
                                 recoveryAssetReady = true
                                 AppLog.i("Retained verified N72/7E18 iBSS for Recovery at ${retained.absolutePath}")
                             } catch (failure: Throwable) {

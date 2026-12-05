@@ -124,7 +124,7 @@ providers.gradleProperty("guestToolsDir").orNull?.let { input ->
 
 // Optional private usbmuxd-qemu daemon and IPA helper (Android/packaging/build-mobile-android.py OUTPUT/arm64-v8a).
 providers.gradleProperty("mobileServicesArm64").orNull?.let { input ->
-    val executables = listOf("libusbmuxd_qemu.so", "liblt_appservice.so")
+    val executables = listOf("libusbmuxd_qemu.so", "liblt_appservice.so", "libusb_recovery_bridge.so", "libirecovery_qemu.so")
     require(executables.all { file("$input/$it").isFile }) { "mobileServicesArm64 must contain ${executables.joinToString()}" }
     require("arm64-v8a" in providers.gradleProperty("targetAbis").orElse("arm64-v8a,x86_64").get().split(",")) {
         "mobileServicesArm64 requires arm64-v8a in targetAbis"

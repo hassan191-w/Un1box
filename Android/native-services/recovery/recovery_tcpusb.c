@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "recovery_tcpusb.h"
 #include "recovery_io.h"
 #include "recovery_wire.h"
@@ -118,7 +119,7 @@ int urw_tcpusb_hello(struct urw_tcpusb *usb, uint32_t timeout_ms)
     if (rc != (int)sizeof(reply) || received != sizeof(reply))
         return URW_TCPUSB_IO_ERROR;
     return urw_tcpusb_hello_decode(reply, received, &usb->max_transaction) == 0
-        ? URW_IO_OK : URW_IO_ERROR;
+        ? URW_IO_OK : URW_TCPUSB_IO_ERROR;
 }
 
 static int urw_tcpusb_zero_stage(struct urw_tcpusb *usb, uint8_t endpoint,

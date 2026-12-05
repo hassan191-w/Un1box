@@ -1,0 +1,63 @@
+name: Recovery transport tests
+
+on:
+  push:
+    branches: [recovery-android-transport-research]
+    paths:
+      - "Android/native-services/recovery/**"
+      - "Android/packaging/build-mobile-android.py"
+      - "Android/app/src/main/java/org/un1box/android/RecoveryBridge.kt"
+      - "Android/app/src/main/java/org/un1box/android/EngineService.kt"
+      - ".github/workflows/recovery-transport-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Android/native-services/recovery/**"
+      - "Android/packaging/build-mobile-android.py"
+      - "Android/app/src/main/java/org/un1box/android/RecoveryBridge.kt"
+      - "Android/app/src/main/java/org/un1box/android/EngineService.kt"
+      - ".github/workflows/recovery-transport-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  recovery-transport:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Compile and run Recovery transport tests
+        run: sh Android/native-services/recovery/tests/run.sh
+
+      - name: Install pinned Android NDK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          set -eu
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "ndk;28.2.13676358"
+
+      - name: Cross-compile Recovery bridge for Android arm64
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$TOOLCHAIN/aarch64-linux-android29-clang" \
+            -std=c11 -O2 -Wall -Wextra -Werror=implicit-function-declaration \
+            -fPIE -pie -pthread \
+            -I Android/native-services/recovery \
+            Android/native-services/recovery/recovery_bridge.c \
+            Android/native-services/recovery/recovery_tcpusb.c \
+            -o "$RUNNER_TEMP/libusb_recovery_bridge.so"
+          "$TOOLCHAIN/llvm-readelf" -h "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep -E 'DYN|AArch64'
+          "$TOOLCHAIN/llvm-readelf" -l "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep '/system/bin/linker64'
+          "$TOOLCHAIN/llvm-readelf" -d "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep 'Shared library: \[libc.so\]'
+
+      - name: Validate Android services build recipe syntax
+        run: python3 -m py_compile Android/packaging/build-mobile-android.py

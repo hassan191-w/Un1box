@@ -5,8 +5,9 @@ Outputs (OUTPUT/arm64-v8a), both static, stripped PIE executables named so the
 APK carries them as native libraries and the app can exec them from
 nativeLibraryDir (which requires extracted native libs):
 
-  libusbmuxd_qemu.so   usbmuxd-qemu daemon (samhenrigold/usbmuxd QEMU backend)
-  liblt_appservice.so  Android/native-services/lt_appservice.c
+  libusbmuxd_qemu.so       usbmuxd-qemu daemon (samhenrigold/usbmuxd QEMU backend)
+  liblt_appservice.so      Android/native-services/lt_appservice.c
+  libusb_recovery_bridge.so Android/native-services/recovery (TCPUSB/RPC bridge)
 
 Every source is hash-pinned by build-support/dependencies.json (the daemon by
 git revision). OpenSSL, libusb, libplist, libimobiledevice-glue, libusbmuxd,
@@ -58,6 +59,8 @@ DAEMON_PATCHES = (  # applied in this order
     ('large-transactions', APP / 'build-support/patches/usbmuxd-qemu-large-transactions.patch'),
 )
 HELPER = APP / 'Android/native-services/lt_appservice.c'
+RECOVERY = APP / 'Android/native-services/recovery'
+RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h'))
 CURL_STUB = (HERE / 'curl-stub/curl/curl.h', HERE / 'curl-stub/curl_stub.c')
 DEFAULT_CACHE = Path.home() / 'Documents/LightTouch-Development/port-workspace/builds'
 
@@ -149,6 +152,7 @@ def main():
                   daemon_patches={name: sha(path) for name, path in DAEMON_PATCHES},
                   curl_stub_sha256={p.name: sha(p) for p in CURL_STUB},
                   helper_source_sha256=sha(HELPER),
+                  recovery_source_sha256={p.name: sha(p) for p in RECOVERY_SOURCES},
                   compiler=subprocess.check_output([str(cc), '--version'], text=True).splitlines()[0])
     stamp = output / 'build-recipe.json'
     # The helper is the last link step and feeds no library, so editing it reuses the output.
@@ -290,10 +294,21 @@ def main():
     run([cc] + flags.split() + ['-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror=implicit-function-declaration',
                                 '-fPIE', '-pie', HELPER, '-o', helper] + ldflags.split() + pc + ['-lm'], build)
 
+    # The Recovery bridge is deliberately self-contained: Android's bionic
+    # supplies sockets, poll, pthreads and clocks; it must not link libusb or
+    # libimobiledevice because its only USB peer is QEMU's TCPUSB endpoint.
+    recovery_bridge = build / 'usb_recovery_bridge'
+    run([cc] + flags.split() + ['-Wall', '-Wextra', '-Werror=implicit-function-declaration',
+                                '-fPIE', '-pie', '-I', RECOVERY,
+                                RECOVERY / 'recovery_bridge.c',
+                                RECOVERY / 'recovery_tcpusb.c',
+                                '-o', recovery_bridge] + ldflags.split() + ['-pthread'], build)
+
     results = {}
     readelf = tools / 'llvm-readelf'
     nm = tools / 'llvm-nm'
-    for source, name in ((executable, 'libusbmuxd_qemu.so'), (helper, 'liblt_appservice.so')):
+    for source, name in ((executable, 'libusbmuxd_qemu.so'), (helper, 'liblt_appservice.so'),
+                         (recovery_bridge, 'libusb_recovery_bridge.so')):
         unstripped = build / (name + '.unstripped')
         shutil.copyfile(source, unstripped)
         # Nothing from libtatsu or the curl stub may reach a shipped executable.

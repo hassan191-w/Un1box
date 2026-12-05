@@ -62,6 +62,26 @@ static void *mock_qemu(void *opaque)
         struct urw_tcpusb_header h = read_frame(args->fd);
         assert(h.endpoint == 0x01 && h.length == 0);
         write_frame(args->fd, 1, 0x01, 0, NULL);
+    } else if (args->scenario == 7) {
+        uint32_t remaining = 40000;
+        uint8_t chunk_data[16384];
+        while (remaining) {
+            struct urw_tcpusb_header h = read_frame(args->fd);
+            uint32_t chunk = remaining > sizeof(chunk_data) ? sizeof(chunk_data) : remaining;
+            assert(h.endpoint == 0x01 && h.length == (int16_t)chunk);
+            assert(urw_recv_all(args->fd, chunk_data, chunk, 2000) == URW_IO_OK);
+            for (uint32_t i = 0; i < chunk; i++)
+                assert(chunk_data[i] == (uint8_t)((40000 - remaining + i) * 17u));
+            write_frame(args->fd, 1, 0x01, (int16_t)chunk, NULL);
+            remaining -= chunk;
+        }
+    } else if (args->scenario == 8) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        assert(h.endpoint == 0x81 && h.length == 16384);
+        uint8_t data[16384];
+        for (uint32_t i = 0; i < sizeof(data); i++)
+            data[i] = (uint8_t)(i * 29u);
+        write_frame(args->fd, 1, 0x81, sizeof(data), data);
     } else if (args->scenario == 4) {
         struct urw_tcpusb_header h = read_frame(args->fd);
         assert(h.endpoint == 0 && h.flags == 2 && h.length == 0);
@@ -234,6 +254,35 @@ int main(void)
     run_rpc_case(&bridge, sockets, &thread, &args, 4);
     result = process_rpc(&bridge, RPC_RESET, NULL, 0, &reply, &reply_length);
     assert(result == 0 && bridge.usb.address == 0);
+    finish_rpc_case(&bridge, sockets, thread);
+
+    run_rpc_case(&bridge, sockets, &thread, &args, 7);
+    uint32_t large_out_length = 40000;
+    uint8_t *large_out = calloc(1, URW_TRANSFER_HEADER_SIZE + large_out_length);
+    assert(large_out != NULL);
+    urw_put_le32(large_out, 0x01);
+    urw_put_le32(large_out + 4, large_out_length);
+    urw_put_le32(large_out + 8, 2000);
+    for (uint32_t i = 0; i < large_out_length; i++)
+        large_out[URW_TRANSFER_HEADER_SIZE + i] = (uint8_t)(i * 17u);
+    result = process_rpc(&bridge, RPC_BULK, large_out,
+                         URW_TRANSFER_HEADER_SIZE + large_out_length,
+                         &reply, &reply_length);
+    assert(result == (int)large_out_length && reply == NULL && reply_length == 0);
+    free(large_out);
+    finish_rpc_case(&bridge, sockets, thread);
+
+    run_rpc_case(&bridge, sockets, &thread, &args, 8);
+    uint8_t large_in[URW_TRANSFER_HEADER_SIZE] = {0};
+    urw_put_le32(large_in, 0x81);
+    urw_put_le32(large_in + 4, 40000);
+    urw_put_le32(large_in + 8, 2000);
+    result = process_rpc(&bridge, RPC_BULK, large_in, sizeof(large_in),
+                         &reply, &reply_length);
+    assert(result == 16384 && reply_length == 16384);
+    for (uint32_t i = 0; i < reply_length; i++)
+        assert(reply[i] == (uint8_t)(i * 29u));
+    free(reply); reply = NULL; reply_length = 0;
     finish_rpc_case(&bridge, sockets, thread);
 
     /* Exercise op=1 through the actual TCP listener and USB enumeration path. */

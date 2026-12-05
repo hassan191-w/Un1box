@@ -1,4 +1,4 @@
-//! The jailbreak option: afc2 and Cydia with Substrate from the bootstrap (SystemEdits/Cydia.swift and
+//! The jailbreak option: afc2 and Cydia from the bootstrap, with optional Substrate (SystemEdits/Cydia.swift and
 //! SystemEdits.installAFC2/afc2Copy).
 //!
 //! The bootstrap is saurik's freeze.tar as Legacy iOS Kit ships it for the jailbroken restores it builds for iOS 3.1
@@ -7,7 +7,7 @@
 //! job. On the first boot the Startup job writes the firmware package and runs uicache, so SpringBoard lists
 //! Cydia.app; the bootstrap's own SpringBoard preference SBShowNonDefaultSystemApps shows it there.
 //!
-//! Substrate (MobileSubstrate 0.9.7114 and its Safe Mode extension) comes as Legacy iOS Kit adds it: cydiasubstrate.tar
+//! When enabled, Substrate (MobileSubstrate 0.9.7114 and its Safe Mode extension) comes as Legacy iOS Kit adds it: cydiasubstrate.tar
 //! puts its .debs in Cydia's AutoInstall folder, which the Startup job installs with dpkg on the first boot. It goes
 //! on 3.x to 6.x; 7.x gets none (its root stays read-only, and its install script starts Substrate only from
 //! /etc/rc.d, which only a jailbreak's untether runs). On 3.x Cydia HTTPatch (cydiahttpatch.tar) points Cydia at
@@ -150,7 +150,7 @@ fn sha1_file(path: &Path) -> Result<String> {
 }
 
 /// What the jailbreak option leaves on the system volume (its data volume, if any, on private/var): afc2
-/// (install_afc2) and Cydia with Substrate (install_cydia from `bootstrap`). `typein_by_substrate` (the iPod touch
+/// (install_afc2) and Cydia (install_cydia from `bootstrap`); Substrate is optional. `typein_by_substrate` (the iPod touch
 /// 2G's guest helpers): it_typein, where the volume has it, loads into SpringBoard as a Substrate extension instead of
 /// through SpringBoard's DYLD_INSERT_LIBRARIES: 3.x hands that variable on to the apps SpringBoard launches, and cydo
 /// (Cydia's root helper) refuses a parent whose job has any DYLD_ variable, so Cydia could neither install nor link

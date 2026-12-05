@@ -47,7 +47,7 @@ struct urw_tcpusb_header {
 static inline int urw_tcpusb_encode(uint8_t out[URW_TCPUSB_HEADER_SIZE],
                                     const struct urw_tcpusb_header *h)
 {
-    if (!out || !h || h->length > (int16_t)URW_MAX_TCPUSB_TRANSFER)
+    if (!out || !h || h->length < -3)
         return -1;
     out[0] = h->address;
     out[1] = h->endpoint;

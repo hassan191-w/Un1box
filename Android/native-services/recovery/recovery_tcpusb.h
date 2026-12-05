@@ -37,9 +37,11 @@ int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,
                        uint16_t length, uint32_t timeout_ms,
                        size_t *transferred);
 int urw_tcpusb_device_descriptor(struct urw_tcpusb *usb, uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE], uint32_t timeout_ms);
+int urw_tcpusb_get_serial(struct urw_tcpusb *usb, const uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE], char *serial, size_t serial_capacity, uint32_t timeout_ms);
 int urw_tcpusb_configure(struct urw_tcpusb *usb, const uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE], struct urw_usb_device_info *info, uint32_t timeout_ms);
 int urw_tcpusb_start_device(struct urw_tcpusb *usb, struct urw_usb_device_info *info, uint32_t timeout_ms);
 int urw_tcpusb_reset(struct urw_tcpusb *usb, uint32_t timeout_ms);
+int urw_tcpusb_reset_and_enumdone(struct urw_tcpusb *usb, uint32_t timeout_ms);
 int urw_tcpusb_enumdone(struct urw_tcpusb *usb, uint32_t timeout_ms);
 
 #endif

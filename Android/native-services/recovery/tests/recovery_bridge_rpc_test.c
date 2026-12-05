@@ -1,0 +1,148 @@
+#define _POSIX_C_SOURCE 200809L
+#define main un1box_recovery_bridge_entry
+#include "../recovery_bridge.c"
+#undef main
+
+#include <assert.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+struct mock_args { int fd; int scenario; };
+
+static struct urw_tcpusb_header read_frame(int fd)
+{
+    uint8_t bytes[URW_TCPUSB_HEADER_SIZE];
+    struct urw_tcpusb_header h;
+    assert(urw_recv_all(fd, bytes, sizeof(bytes), 2000) == URW_IO_OK);
+    assert(urw_tcpusb_decode(&h, bytes) == 0);
+    return h;
+}
+
+static void write_frame(int fd, uint8_t address, uint8_t endpoint,
+                        int16_t length, const uint8_t *data)
+{
+    uint8_t bytes[URW_TCPUSB_HEADER_SIZE];
+    struct urw_tcpusb_header h = {address, endpoint, 0, length};
+    assert(urw_tcpusb_encode(bytes, &h) == 0);
+    assert(urw_send_all(fd, bytes, sizeof(bytes), 2000) == URW_IO_OK);
+    if (length > 0 && (endpoint & 0x80))
+        assert(urw_send_all(fd, data, (size_t)length, 2000) == URW_IO_OK);
+}
+
+static void *mock_qemu(void *opaque)
+{
+    struct mock_args *args = opaque;
+    if (args->scenario == 1) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        uint8_t setup[8];
+        assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[0] == 0x80 && setup[1] == 6);
+        write_frame(args->fd, 0, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x80 && h.length == 4);
+        const uint8_t descriptor[] = {18, 1, 0, 2};
+        write_frame(args->fd, 0, 0x80, 4, descriptor);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.length == 0);
+        write_frame(args->fd, 0, 0, 0, NULL);
+    } else if (args->scenario == 2) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        assert(h.endpoint == 0x81 && h.length == 4);
+        write_frame(args->fd, 0, 0x81, -2, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x81 && h.length == 4);
+        const uint8_t data[] = {9, 8, 7, 6};
+        write_frame(args->fd, 1, 0x81, 4, data);
+    } else if (args->scenario == 3) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        assert(h.endpoint == 0x01 && h.length == 0);
+        write_frame(args->fd, 1, 0x01, 0, NULL);
+    } else if (args->scenario == 4) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 2 && h.length == 0);
+        write_frame(args->fd, 0, 0, 0, NULL);
+    }
+    return NULL;
+}
+
+static void run_rpc_case(struct bridge *bridge, int sockets[2],
+                         pthread_t *thread, struct mock_args *args, int scenario)
+{
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    bridge->guest_fd = sockets[0];
+    bridge->usb.fd = sockets[0];
+    bridge->usb.address = 0;
+    bridge->usb.max_transaction = URW_MAX_TCPUSB_TRANSFER;
+    bridge->connected = true;
+    args->fd = sockets[1];
+    args->scenario = scenario;
+    assert(pthread_create(thread, NULL, mock_qemu, args) == 0);
+}
+
+static void finish_rpc_case(struct bridge *bridge, int sockets[2], pthread_t thread)
+{
+    assert(pthread_join(thread, NULL) == 0);
+    close(sockets[0]);
+    close(sockets[1]);
+    bridge->guest_fd = -1;
+    bridge->usb.fd = -1;
+    bridge->connected = false;
+}
+
+int main(void)
+{
+    struct bridge bridge;
+    memset(&bridge, 0, sizeof(bridge));
+    bridge.guest_fd = -1;
+    bridge.usb.fd = -1;
+    assert(pthread_mutex_init(&bridge.lock, NULL) == 0);
+    int sockets[2];
+    pthread_t thread;
+    struct mock_args args;
+    uint8_t *reply = NULL;
+    uint32_t reply_length = 0;
+
+    run_rpc_case(&bridge, sockets, &thread, &args, 1);
+    uint8_t control[URW_TRANSFER_HEADER_SIZE] = {0x80, 6, 0, 1, 0, 0, 4, 0, 0xd0, 7, 0, 0};
+    int result = process_rpc(&bridge, RPC_CONTROL, control, sizeof(control),
+                             &reply, &reply_length);
+    assert(result == 4 && reply_length == 4);
+    assert(memcmp(reply, (uint8_t[]){18, 1, 0, 2}, 4) == 0);
+    free(reply); reply = NULL; reply_length = 0;
+    finish_rpc_case(&bridge, sockets, thread);
+
+    run_rpc_case(&bridge, sockets, &thread, &args, 2);
+    uint8_t bulk_in[URW_TRANSFER_HEADER_SIZE] = {0};
+    urw_put_le32(bulk_in, 0x81);
+    urw_put_le32(bulk_in + 4, 4);
+    urw_put_le32(bulk_in + 8, 2000);
+    result = process_rpc(&bridge, RPC_BULK, bulk_in, sizeof(bulk_in),
+                         &reply, &reply_length);
+    assert(result == 4 && reply_length == 4);
+    assert(memcmp(reply, (uint8_t[]){9, 8, 7, 6}, 4) == 0);
+    free(reply); reply = NULL; reply_length = 0;
+    finish_rpc_case(&bridge, sockets, thread);
+
+    run_rpc_case(&bridge, sockets, &thread, &args, 3);
+    uint8_t bulk_zero[URW_TRANSFER_HEADER_SIZE] = {0};
+    urw_put_le32(bulk_zero, 0x01);
+    urw_put_le32(bulk_zero + 8, 2000);
+    result = process_rpc(&bridge, RPC_BULK, bulk_zero, sizeof(bulk_zero),
+                         &reply, &reply_length);
+    assert(result == 0 && reply_length == 0 && reply == NULL);
+    finish_rpc_case(&bridge, sockets, thread);
+
+    run_rpc_case(&bridge, sockets, &thread, &args, 4);
+    result = process_rpc(&bridge, RPC_RESET, NULL, 0, &reply, &reply_length);
+    assert(result == 0 && bridge.usb.address == 0);
+    finish_rpc_case(&bridge, sockets, thread);
+
+    pthread_mutex_destroy(&bridge.lock);
+    puts("recovery RPC bridge tests passed");
+    return 0;
+}

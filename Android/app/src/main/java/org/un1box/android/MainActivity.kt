@@ -560,21 +560,13 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             startGuest(bootMode = mode)
             return
         }
-        // Existing installations may predate retained-iBSS support. Reuse the chosen IPSW,
-        // or the app's cached copy, to stage the signed iBSS without re-importing the device.
-        val cached = File(IpswDownload.directory(this), "iPod2,1_3.1.3_7E18_Restore.ipsw")
-        val selectedIpsw = prep.ipswPath.takeIf {
-            prep.ipswFor == "n72ap-7E18" && File(it).isFile
-        }?.let { File(it) } ?: cached.takeIf { it.isFile }
-        if (selectedIpsw == null) {
-            error = "Recovery needs the signed 7E18 IPSW once to retain its iBSS. Open Prepare, choose the iPod touch 2G iOS 3.1.3 IPSW, then retry Recovery. Your existing device data is unchanged."
-            return
-        }
+        // The dedicated Recovery iBSS is fetched from Apple's Recovery image endpoint,
+        // independently of the main restore IPSW and any imported guest data.
         if (busy) return
         busy = true
         error = ""
         Thread({
-            val failure = runCatching { N72RecoveryFirmware.stage(this@MainActivity, selectedIpsw) }.exceptionOrNull()
+            val failure = runCatching { N72RecoveryFirmware.stage(this@MainActivity) }.exceptionOrNull()
             handler.post {
                 busy = false
                 if (failure != null) {

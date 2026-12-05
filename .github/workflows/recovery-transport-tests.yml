@@ -31,5 +31,28 @@ jobs:
       - name: Compile and run Recovery transport tests
         run: sh Android/native-services/recovery/tests/run.sh
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android NDK
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Cross-compile Recovery bridge for Android arm64
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$TOOLCHAIN/aarch64-linux-android29-clang" \
+            -std=c11 -O2 -Wall -Wextra -Werror=implicit-function-declaration \
+            -fPIE -pie -pthread \
+            -I Android/native-services/recovery \
+            Android/native-services/recovery/recovery_bridge.c \
+            Android/native-services/recovery/recovery_tcpusb.c \
+            -o "$RUNNER_TEMP/libusb_recovery_bridge.so"
+          "$TOOLCHAIN/llvm-readelf" -h "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep -E 'DYN|AArch64'
+          "$TOOLCHAIN/llvm-readelf" -l "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep '/system/bin/linker64'
+          "$TOOLCHAIN/llvm-readelf" -d "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep 'Shared library: \[libc.so\]'
+
       - name: Validate Android services build recipe syntax
         run: python3 -m py_compile Android/packaging/build-mobile-android.py

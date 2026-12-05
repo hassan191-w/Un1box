@@ -23,7 +23,7 @@ branches = {
     "irecv_usb_bulk_transfer": "return qbulk(endpoint, data, length, transferred, timeout);",
     "irecv_usb_interrupt_transfer": "return qbulk(endpoint, data, length, transferred, timeout);",
     "irecv_usb_set_configuration": "return qcontrol(0, 9, configuration, 0, NULL, 0, 1000) < 0 ? IRECV_E_USB_CONFIGURATION : IRECV_E_SUCCESS;",
-    "irecv_usb_set_interface": "client->usb_interface = usb_interface; client->usb_alt_interface = usb_alt_interface; return usb_interface ? (qcontrol(1, 11, usb_alt_interface, usb_interface, NULL, 0, 1000) < 0 ? IRECV_E_USB_INTERFACE : IRECV_E_SUCCESS) : IRECV_E_SUCCESS;",
+    "irecv_usb_set_interface": "client->usb_interface = usb_interface; client->usb_alt_interface = usb_alt_interface; return qcontrol(1, 11, usb_alt_interface, usb_interface, NULL, 0, 1000) < 0 ? IRECV_E_USB_INTERFACE : IRECV_E_SUCCESS;",
     "irecv_reset": "return qrpc(4, NULL, 0, NULL, 0) < 0 ? IRECV_E_UNKNOWN_ERROR : IRECV_E_SUCCESS;",
     "irecv_device_event_subscribe": "return qsubscribe(context, callback, user_data);",
     "irecv_device_event_unsubscribe": "return qunsubscribe(context);",

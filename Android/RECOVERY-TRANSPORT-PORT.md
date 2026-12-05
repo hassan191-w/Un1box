@@ -116,3 +116,12 @@ The canonical host sequence is `hello -> reset -> guest programs DCFG/EP0 -> enu
 A remaining point to validate is whether the fixed 50 ms delay reliably allows the guest to program DCFG/EP0 before enumdone on all target boots. The protocol specification requires that ordering; the helper does not explicitly observe a guest-ready signal before sending enumdone. Treat this as a timing/robustness test, not a proven defect.
 
 Implementation acceptance tests must cover: 5-byte framing and signed little-endian length; hello validation; NAK (-2) retry; NODEV (-1) and STALL (-3); reset/guest-ready/enumdone ordering; SET_ADDRESS reflected in reply addr; 32767-byte ceiling; short OUT/ZLP semantics; partial IN semantics; TCP_NODELAY; and a real-ROM DFU -> matching-build iBSS -> Recovery PID/mode transition. Keep these as gates before wiring the service into EngineService.
+
+
+## Android worker mode-selection proof (2026-12-05)
+
+The current `EngineService.startRecordOrThrow` checks that non-normal modes target `n72ap`, then unconditionally calls `usb.start(...)` before setting boot-mode environment and calling `Native.start(..., bootMode)`. `UsbBridge.start` always launches `libusbmuxd_qemu.so`, sets `IT_USB_TCP` to that daemon's `qemu.sock`, and exposes only its `mux.sock` to the app service. There is no branch selecting a libirecovery RPC socket or a separate recovery listener for `dfu` / `recovery`.
+
+This confirms the Android mode-selection gap is in the worker's bridge orchestration, not in the JNI boot-mode argument: the same normal-mode daemon is started for all three modes. Do not change this call yet. A safe implementation needs a RecoveryBridge with both endpoints and a readiness result, followed by a mode-specific choice before `Native.start`; normal mode must keep the current UsbBridge path. Also account for stop/error cleanup so only the bridge started by that worker is stopped.
+
+Reference timing detail: `tcp_usb.py` currently sends RESET, sleeps 50 ms, sends ENUMDONE, sleeps 50 ms, then performs descriptor setup with NAK retry. Add repeated cold/warm boot tests around this timing; do not assume 50 ms proves the guest has programmed DCFG/EP0.

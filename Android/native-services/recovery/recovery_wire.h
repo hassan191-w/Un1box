@@ -64,10 +64,13 @@ static inline int urw_tcpusb_decode(struct urw_tcpusb_header *h,
     h->address = in[0];
     h->endpoint = in[1];
     h->flags = in[2];
-    h->length = (int16_t)urw_get_le16(in + 3);
-    if (h->length > (int16_t)URW_MAX_TCPUSB_TRANSFER ||
-        h->length < -3)
-        return -1;
+    {
+        uint16_t raw = urw_get_le16(in + 3);
+        int32_t signed_length = raw <= 0x7fffu ? (int32_t)raw : (int32_t)raw - 0x10000;
+        if (signed_length < -3)
+            return -1;
+        h->length = (int16_t)signed_length;
+    }
     return 0;
 }
 

@@ -24,8 +24,17 @@ internal class RecoveryBridge(private val context: Context) {
 
     fun start(qemuSocket: String): String? {
         stop()
+        if (!binary.isFile)
+            return "Recovery bridge binary is missing from the installed app: ${binary.absolutePath}"
+        // APK ZIP entries may be installed without the executable bit on some Android
+        // package/install paths. These helpers are private app-owned PIE executables.
+        try {
+            Os.chmod(binary.absolutePath, 0x1ed) // 0755
+        } catch (failure: Throwable) {
+            return "Could not make the Recovery bridge executable: ${failure.message ?: failure.javaClass.simpleName}"
+        }
         if (!binary.canExecute())
-            return "Recovery transport is not included in this build."
+            return "Recovery bridge exists but is not executable after chmod: ${binary.absolutePath}"
         if (qemuSocket.isBlank())
             return "The existing usbmuxd QEMU socket is unavailable."
 

@@ -288,7 +288,7 @@ int urw_tcpusb_get_serial(struct urw_tcpusb *usb,
     int rc;
     if (!usb || !descriptor || !serial || serial_capacity == 0)
         return URW_TCPUSB_IO_ERROR;
-    serial[0] = '\\0';
+    serial[0] = '\0';
     if (descriptor[16] == 0)
         return 0;
     rc = urw_tcpusb_control(usb, 0x80, 6,
@@ -310,7 +310,6 @@ int urw_tcpusb_configure(struct urw_tcpusb *usb,
 {
     uint8_t config_header[9];
     uint8_t config[URW_USB_CONFIG_DESCRIPTOR_MAX];
-    uint8_t serial_descriptor[255];
     size_t received = 0;
     int rc;
     if (!usb || !descriptor || !info)

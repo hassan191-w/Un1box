@@ -1,14 +1,24 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 
 namespace lt {
 
-/* A Recovery request starts SecureROM in DFU, then the Android worker uploads
- * the firmware-matched iBSS and verifies the Recovery re-enumeration. */
 inline bool boot_mode_requires_ibss(const std::string &mode)
 {
     return mode == "recovery";
+}
+
+/* The upstream N72 ROM-DFU setup blanks only the LLB/iBoot image region. */
+inline bool prepare_n72_secure_rom_nor(std::string &nor)
+{
+    constexpr size_t image_begin = 0x8000;
+    constexpr size_t image_end = 0xfc000;
+    if (nor.size() < image_end)
+        return false;
+    std::fill(nor.begin() + image_begin, nor.begin() + image_end, static_cast<char>(0xff));
+    return true;
 }
 
 } // namespace lt

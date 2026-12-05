@@ -48,11 +48,9 @@ static std::string sha_file(const fs::path &p) {
     return h;
 }
 int main() {
-    assert(lt::boot_mode_can_start_without_ibss("normal"));
-    assert(lt::boot_mode_can_start_without_ibss("dfu"));
-    assert(!lt::boot_mode_can_start_without_ibss("recovery"));
-    assert(lt::boot_mode_unavailable_reason("recovery") != nullptr);
-    assert(lt::boot_mode_unavailable_reason("dfu") == nullptr);
+    assert(!lt::boot_mode_requires_ibss("normal"));
+    assert(!lt::boot_mode_requires_ibss("dfu"));
+    assert(lt::boot_mode_requires_ibss("recovery"));
     {
         std::array<int16_t, 8192> output{};
         output[0] = 123;

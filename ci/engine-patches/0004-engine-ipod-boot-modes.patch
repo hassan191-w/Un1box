@@ -12,7 +12,7 @@ diff --git a/include/hw/arm/ipod_touch_2g.h b/include/hw/arm/ipod_touch_2g.h
 index 0000000000..1111111111 100644
 --- a/include/hw/arm/ipod_touch_2g.h
 +++ b/include/hw/arm/ipod_touch_2g.h
-@@ -268,8 +268,13 @@
+@@ -268,7 +268,12 @@
  	QEMUTimer *pwroff_timer;
  	int pwroff_phase;
  	int pwroff_step;

@@ -265,7 +265,7 @@ class EngineService : Service() {
                 if (coldRecovery) Native.recoverStart(libraryRoot, recordId, headphones) else Native.start(libraryRoot, recordId, headphones)
             } else {
                 android.system.Os.setenv("IT_BOOT_MODE", bootMode, true)
-                try { Native.start(libraryRoot, recordId, headphones) }
+                try { Native.recoverStart(libraryRoot, recordId, headphones) }
                 finally { android.system.Os.unsetenv("IT_BOOT_MODE") }
             }
             if (error.isEmpty()) {

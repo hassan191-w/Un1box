@@ -207,3 +207,14 @@ Use distinct per-worker endpoints and explicit readiness checks:
 - Lifecycle: startup readiness, port collision, process death, worker stop, stale socket cleanup, and a fresh subsequent boot.
 
 The reference code proves the transport design, but it does not prove that the Android port is implemented or that the target 7E18 iBSS has booted. Do not enable the production non-normal-mode path until the bridge, NDK libirecovery build, and integration tests exist.
+
+## APK build integration points (verified against the current workflow)
+
+The Android workflow already has a dedicated mobile-services build/cache/staging step:
+
+- `.github/workflows/android-perf-apk.yml` builds mobile services through `Android/packaging/build-mobile-android.py`, caches the output under `ci/mobile-services-built`, and stages `*.so` into `ci/mobile-services/arm64-v8a`.
+- The cache key includes `Android/native-services/lt_appservice.c`, the Android packaging directory, `build-support/dependencies.json`, and `build-support/patches/*`. A new bridge source and any new bridge build recipe/patch must be included in that key, or a stale cached bridge could be packaged.
+- The workflow currently validates only `liblt_appservice.so` and `libusbmuxd_qemu.so` in the mobile-services output, and later passes the staged directory as `-PmobileServicesArm64` to Gradle. The APK package check and workflow summary also enumerate the existing helper names. A new `libirecovery_qemu.so` and `libusb_recovery_bridge.so` therefore need explicit presence/ELF/NEEDED checks, staging, cache-key inputs, and APK inventory checks.
+- `build-mobile-android.py` already compiles Android AArch64 PIE executables and strips/validates them. A bridge executable can follow this established pattern. A libirecovery transport adapter can be built against the existing static libusb and libimobiledevice-glue archives; however, the current `ORDER`/recipe stamp and `--matches` logic must be extended so changes to the new source, pinned libirecovery revision, patch, and adapter source invalidate stale outputs correctly.
+- Do not add binaries to the app until the build recipe proves they are Android AArch64 PIEs with only allowed system NEEDED libraries, and the workflow verifies the APK actually contains them uncompressed/extractable in `nativeLibraryDir`.
+- The existing workflow is a manual dispatch / PR build workflow, not proof that a build has run for this research branch. No APK or successful Actions run is established by this inspection.

@@ -899,7 +899,7 @@ JNI(modemStatus) jstring JNICALL Java_org_un1box_android_Native_modemStatus(JNIE
     if(!runtime||lt_runtime_modem_status(runtime,json,sizeof json,&error)!=LT_OK)return string(env,"");
     return string(env,json);
 }
-static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirty,bool headphones) {
+static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirty,bool headphones,const char *boot_mode) {
     bool qmp_requested=false;
     bool touch_trace_requested=false;
     {

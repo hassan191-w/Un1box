@@ -8,6 +8,11 @@ on:
       - "Android/packaging/build-mobile-android.py"
       - "Android/app/src/main/java/org/un1box/android/RecoveryBridge.kt"
       - "Android/app/src/main/java/org/un1box/android/EngineService.kt"
+      - "Android/app/src/main/java/org/un1box/android/N72IbsSExtractor.kt"
+      - "Android/app/src/main/java/org/un1box/android/RecoveryIbsSUpload.kt"
+      - "Portable/src/BootMode.hpp"
+      - "Portable/src/Storage.cpp"
+      - "Portable/tests/Contracts.cpp"
       - ".github/workflows/recovery-transport-tests.yml"
   pull_request:
     branches: [main]
@@ -16,6 +21,11 @@ on:
       - "Android/packaging/build-mobile-android.py"
       - "Android/app/src/main/java/org/un1box/android/RecoveryBridge.kt"
       - "Android/app/src/main/java/org/un1box/android/EngineService.kt"
+      - "Android/app/src/main/java/org/un1box/android/N72IbsSExtractor.kt"
+      - "Android/app/src/main/java/org/un1box/android/RecoveryIbsSUpload.kt"
+      - "Portable/src/BootMode.hpp"
+      - "Portable/src/Storage.cpp"
+      - "Portable/tests/Contracts.cpp"
       - ".github/workflows/recovery-transport-tests.yml"
 
 permissions:
@@ -60,4 +70,4 @@ jobs:
           "$TOOLCHAIN/llvm-readelf" -d "$RUNNER_TEMP/libusb_recovery_bridge.so" | grep 'Shared library: \[libc.so\]'
 
       - name: Validate Android services build recipe syntax
-        run: python3 -m py_compile Android/packaging/build-mobile-android.py
+        run: python3 -m py_compile Android/packaging/build-mobile-android.py Android/native-services/recovery/patch-libirecovery.py

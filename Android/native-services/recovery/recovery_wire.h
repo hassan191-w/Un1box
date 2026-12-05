@@ -9,6 +9,9 @@
 #define URW_TCPUSB_HEADER_SIZE 5u
 #define URW_RPC_HEADER_SIZE 8u
 #define URW_TRANSFER_HEADER_SIZE 12u
+#define URW_TCPUSB_HELLO_SIZE 12u
+#define URW_TCPUSB_HELLO_MAGIC 0x42535554u
+#define URW_TCPUSB_PROTOCOL_VERSION 1u
 #define URW_MAX_TCPUSB_TRANSFER 32767u
 #define URW_MAX_RPC_PAYLOAD (1u << 20)
 
@@ -72,6 +75,20 @@ static inline int urw_tcpusb_decode(struct urw_tcpusb_header *h,
         h->length = (int16_t)signed_length;
     }
     return 0;
+}
+
+static inline int urw_tcpusb_hello_decode(const uint8_t *data, size_t length,
+                                               uint32_t *max_transaction)
+{
+    if (!data || !max_transaction || length < URW_TCPUSB_HELLO_SIZE)
+        return -1;
+    if (urw_get_le32(data) != URW_TCPUSB_HELLO_MAGIC ||
+        urw_get_le16(data + 4) != URW_TCPUSB_PROTOCOL_VERSION ||
+        urw_get_le16(data + 6) != 0)
+        return -1;
+    *max_transaction = urw_get_le32(data + 8);
+    return *max_transaction > 0 &&
+           *max_transaction <= URW_MAX_TCPUSB_TRANSFER ? 0 : -1;
 }
 
 static inline int urw_rpc_encode(uint8_t out[URW_RPC_HEADER_SIZE],

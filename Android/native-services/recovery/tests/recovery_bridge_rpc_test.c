@@ -66,6 +66,82 @@ static void *mock_qemu(void *opaque)
         struct urw_tcpusb_header h = read_frame(args->fd);
         assert(h.endpoint == 0 && h.flags == 2 && h.length == 0);
         write_frame(args->fd, 0, 0, 0, NULL);
+    } else if (args->scenario == 5) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        assert(h.endpoint == 0xff && h.flags == 8 && h.length == 12);
+        uint8_t hello[12] = {0};
+        urw_put_le32(hello, URW_TCPUSB_HELLO_MAGIC);
+        urw_put_le16(hello + 4, URW_TCPUSB_PROTOCOL_VERSION);
+        urw_put_le32(hello + 8, URW_MAX_TCPUSB_TRANSFER);
+        write_frame(args->fd, 0, 0xff, 12, hello);
+
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 2 && h.length == 0);
+        write_frame(args->fd, 0, 0, 0, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 4 && h.length == 0);
+        write_frame(args->fd, 0, 0, 0, NULL);
+
+        const uint8_t device[] = {18, 1, 0, 2, 0, 0, 0, 64, 0xac, 0x05, 0x27, 0x12, 0, 1, 0, 0, 1, 1};
+        uint8_t setup[8];
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[1] == 6 && urw_get_le16(setup + 2) == 0x0100);
+        write_frame(args->fd, 0, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x80 && h.length == 18);
+        write_frame(args->fd, 0, 0x80, 18, device);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.length == 0);
+        write_frame(args->fd, 0, 0, 0, NULL);
+
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[1] == 5 && urw_get_le16(setup + 2) == 1);
+        write_frame(args->fd, 0, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x80 && h.length == 0);
+        write_frame(args->fd, 1, 0x80, 0, NULL);
+
+        const uint8_t config[] = {9, 2, 9, 0, 1, 1, 0, 0x80, 50};
+        for (int pass = 0; pass < 2; pass++) {
+            h = read_frame(args->fd);
+            assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+            assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+            assert(setup[1] == 6 && urw_get_le16(setup + 2) == 0x0200);
+            write_frame(args->fd, 1, 0, 8, NULL);
+            h = read_frame(args->fd);
+            assert(h.endpoint == 0x80 && h.length == 9);
+            write_frame(args->fd, 1, 0x80, 9, config);
+            h = read_frame(args->fd);
+            assert(h.endpoint == 0 && h.length == 0);
+            write_frame(args->fd, 1, 0, 0, NULL);
+        }
+
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[1] == 9 && urw_get_le16(setup + 2) == 1);
+        write_frame(args->fd, 1, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x80 && h.length == 0);
+        write_frame(args->fd, 1, 0x80, 0, NULL);
+
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[1] == 6 && urw_get_le16(setup + 2) == 0x0301);
+        assert(urw_get_le16(setup + 4) == 0x0409);
+        write_frame(args->fd, 1, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x80 && h.length == 64);
+        const uint8_t serial[] = {4, 3, 'A', 0};
+        write_frame(args->fd, 1, 0x80, 4, serial);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0 && h.length == 0);
+        write_frame(args->fd, 1, 0, 0, NULL);
     }
     return NULL;
 }
@@ -166,7 +242,7 @@ int main(void)
     assert(connect(qemu_client, (struct sockaddr *)&tcp_address,
                    sizeof(tcp_address)) == 0);
     args.fd = qemu_client;
-    args.scenario = 4;
+    args.scenario = 5;
     assert(pthread_create(&thread, NULL, mock_qemu, &args) == 0);
     result = query_device(&bridge, &reply, &reply_length);
     assert(result == 6 && reply_length == 6);

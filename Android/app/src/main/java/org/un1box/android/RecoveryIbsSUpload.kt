@@ -21,13 +21,13 @@ internal object RecoveryIbsSUpload {
         val extracted = N72IbsSExtractor.extract(ipsw, File(context.cacheDir, "recovery-ibss"))
         try {
             val before = awaitMode(binary, rpcSocket, "DFU", 30)
-            requireDeviceIdentity(before, "DFU")
+            requireDeviceIdentity(before, "DFU", "0x1227")
             val upload = run(binary, rpcSocket, listOf("-f", extracted.file.absolutePath), UPLOAD_TIMEOUT_SECONDS)
             check(upload.exitCode == 0) {
                 "The 7E18 iBSS upload failed (irecovery exit ${upload.exitCode}): ${upload.output.takeLast(1800)}"
             }
             val after = awaitMode(binary, rpcSocket, "Recovery", 35)
-            requireDeviceIdentity(after, "Recovery")
+            requireDeviceIdentity(after, "Recovery", "0x1281")
             AppLog.i("N72 7E18 iBSS uploaded; libirecovery confirmed CPID 0x8720, iPod2,1, Recovery mode.")
         } finally {
             extracted.file.delete()
@@ -46,12 +46,15 @@ internal object RecoveryIbsSUpload {
         throw IllegalStateException("Timed out waiting for N72 $mode enumeration. Last irecovery output: ${last.takeLast(1200)}")
     }
 
-    private fun requireDeviceIdentity(output: String, expectedMode: String) {
+    private fun requireDeviceIdentity(output: String, expectedMode: String, expectedPid: String) {
         check(output.contains("CPID: 0x8720", ignoreCase = true)) {
             "Unexpected chip identity while expecting N72 $expectedMode: ${output.takeLast(1200)}"
         }
         check(output.contains("PRODUCT: iPod2,1")) {
             "Unexpected product identity while expecting N72 $expectedMode: ${output.takeLast(1200)}"
+        }
+        check(output.contains("PID: $expectedPid", ignoreCase = true)) {
+            "Expected USB PID $expectedPid while expecting N72 $expectedMode: ${output.takeLast(1200)}"
         }
         check(output.contains("MODE: $expectedMode")) {
             "Expected $expectedMode but libirecovery reported: ${output.takeLast(1200)}"

@@ -52,6 +52,19 @@ int main() {
     assert(!lt::boot_mode_requires_ibss("dfu"));
     assert(lt::boot_mode_requires_ibss("recovery"));
     {
+        std::string nor(0xfc000, '\\x00');
+        nor[0x7fff] = 'A';
+        nor[0x8000] = 'B';
+        nor[0xfbfff] = 'C';
+        nor[0xfc000 - 1] = 'D';
+        assert(lt::prepare_n72_secure_rom_nor(nor));
+        assert(nor[0x7fff] == 'A');
+        assert(static_cast<unsigned char>(nor[0x8000]) == 0xff);
+        assert(static_cast<unsigned char>(nor[0xfbfff]) == 0xff);
+        assert(nor[0xfc000 - 1] == static_cast<char>(0xff));
+        assert(!lt::prepare_n72_secure_rom_nor(std::string(0x8000, '\\x00')));
+    }
+    {
         std::array<int16_t, 8192> output{};
         output[0] = 123;
         lt_pcm_info info{sizeof(info), 1, 9, 8, 7, 0, 6, 5};

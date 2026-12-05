@@ -116,8 +116,9 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                         Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
                         DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("Enter Recovery") },
-                                onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
+                                text = { Text("Recovery unavailable — iBSS uploader pending") },
+                                enabled = false,
+                                onClick = {},
                                 modifier = Modifier.testTag("boot_recovery")
                             )
                             DropdownMenuItem(

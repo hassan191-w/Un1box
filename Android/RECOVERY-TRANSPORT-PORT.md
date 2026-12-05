@@ -282,3 +282,45 @@ Inspected the exact pinned executable sources rather than relying only on the po
 - Patch application fails closed on source hash mismatch, missing/duplicate hook, or unexpected already-patched source.
 
 These findings are from source inspection only. They do not mean an Android-native implementation or APK exists, and no Un1box DFU/Recovery transition has been tested.
+
+
+## Android worker lifecycle audit: exact integration seam (2026-12-05)
+
+Inspected the complete start/stop call sites in `EngineService.kt` on base branch `ios-file-manager-redesign`.
+
+### Confirmed current order
+
+- Non-normal modes are restricted to `n72ap`.
+- `usb.start(...)` is currently submitted and awaited before `Native.start(..., bootMode)`.
+- The boot mode is passed through JNI after USB startup; it is not missing from the native start call.
+- `onDestroy()` currently calls `usb.stop()`, then cancels input and tears down media resources.
+- The current `UsbBridge.kt` starts the existing usbmuxd QEMU service; that service is not the recovery RPC server and must not be repurposed as `IRECV_QEMU_SOCKET`.
+
+### Required mode-aware lifecycle (do not wire until binaries are implemented)
+
+For `normal`, preserve the current sequence and paths byte-for-byte where possible.
+
+For `dfu` / `recovery`, replace only the current USB startup selection with a dedicated recovery transport owner that performs these steps before JNI/QEMU startup:
+
+1. Create a private per-worker runtime directory and owner-only Unix RPC socket path. Never reuse `mux.sock` or the existing usbmuxd QEMU socket path.
+2. Allocate two distinct loopback TCP ports collision-safely: one QEMU-to-recovery-bridge TCPUSB listener and one usbmuxd-QEMU handoff listener.
+3. Start the pinned usbmuxd daemon with `USBMUXD_QEMU_ADDR=127.0.0.1:<handoff-port>`, while preserving its separate app-service mux socket.
+4. Start the native recovery bridge with its TCPUSB port, RPC socket, and usbmuxd handoff address. Wait for explicit readiness from both daemons; process creation alone is not readiness.
+5. Set `IRECV_QEMU_SOCKET` to the private RPC socket and `IT_USB_TCP` to the bridge's TCPUSB endpoint, then invoke `Native.start(..., bootMode)`.
+6. Keep the bridge alive for the complete DFU -> iBSS -> Recovery -> restore-kernel handoff. The bridge must transfer the same live QEMU stream to usbmuxd on descriptor PID detection; do not restart QEMU.
+7. On every failure and stop path, stop only this worker's children, close active sockets to unblock RPC, join worker threads with bounded deadlines, and remove only paths created inside this worker's private runtime directory.
+
+### Newly important ownership and ordering constraint
+
+The current generic `usb.start()` runs before `Native.start()` for every mode. A naive change that merely sets `IRECV_QEMU_SOCKET` after `usb.start()` would start the wrong daemon topology and leave the native recovery library with an invalid endpoint. The mode-specific transport must be selected and made ready before JNI is entered; normal mode must not inherit recovery environment variables or ports.
+
+### Acceptance gates before enabling the mode in the UI
+
+- Normal-mode boot regression passes with no changed daemon/socket behavior.
+- Recovery-mode startup reports each child PID, bound endpoint, readiness state, and owned socket path in the diagnostic log.
+- No stale RPC socket, TCP listener, child process, or environment variable survives worker shutdown/restart.
+- The bridge can accept a QEMU connection delayed beyond the existing 3-second timeout.
+- Descriptor-driven DFU -> Recovery is verified using the matching 7E18 iBSS, not the unrelated 5F138 image.
+- The Recovery -> restore-kernel handoff is verified separately and does not claim a full restore unless restore ramdisk and subsequent stages are actually reached.
+
+This is a source-level lifecycle audit and integration specification only. No Kotlin, JNI, C/C++ bridge, build recipe, APK, or UI behavior was changed in this commit.

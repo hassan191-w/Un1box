@@ -1233,7 +1233,7 @@ jobs:
             echo "- engine build: arm64-v8a, NDK $ANDROID_NDK_VERSION, --android-api 29, $LT_JOBS jobs"
             echo "- engine PGO: ${{ steps.pgo.outputs.summary }}"
             echo "- firmwarekit: built from crates/lighttouch-firmware (Rust $RUST_VERSION aarch64-linux-android, activation + iBoot32Patcher compiled in-process)"
-            echo "- USB / app-service helpers: built from Android/packaging/build-mobile-android.py + Android/native-services/lt_appservice.c"
+            echo "- USB / app-service / Recovery helpers: built from Android/packaging/build-mobile-android.py (lt_appservice.c + recovery TCPUSB/RPC bridge)"
             if [ "${GUEST_TOOLS_READY:-false}" = "true" ]; then
               echo "- guest tools & serial-49 itpacks: guest-package run ${GUEST_PACKAGE_RUN_ID}"
             else

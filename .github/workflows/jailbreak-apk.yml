@@ -35,7 +35,9 @@ on:
     branches: [main]
     paths:
       - crates/lighttouch-firmware/**
+      - ci/engine-patches/**
       - Android/app/src/main/java/org/un1box/android/**
+      - Android/app/src/main/aidl/org/un1box/android/**
       - .github/workflows/jailbreak-apk.yml
       - .github/workflows/android-perf-apk.yml
   workflow_dispatch:

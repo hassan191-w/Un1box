@@ -4,6 +4,8 @@ import org.w3c.dom.Element
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.StringReader
+import org.xml.sax.InputSource
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -107,15 +109,21 @@ internal object N72IbsSExtractor {
 
     private fun parsePlist(bytes: ByteArray): Map<String, Any?> {
         val factory = DocumentBuilderFactory.newInstance().apply {
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-            setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            // Android's bundled XML parser varies by API/vendor. Some builds reject one or
+            // more optional SAX feature URIs; do not let that prevent IPSW preparation.
+            // The builder below also installs a resolver that refuses every external entity.
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
             runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
             runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
-            isXIncludeAware = false
+            runCatching { isXIncludeAware = false }
             isExpandEntityReferences = false
         }
-        val document = factory.newDocumentBuilder().parse(bytes.inputStream())
+        val builder = factory.newDocumentBuilder().apply {
+            setEntityResolver { _, _ -> InputSource(StringReader("")) }
+        }
+        val document = builder.parse(bytes.inputStream())
         val plist = document.documentElement
         require(plist.tagName == "plist") { "BuildManifest.plist is not an XML property list" }
         return readValue(plist.childElements().firstOrNull() ?: error("Empty BuildManifest.plist")) as? Map<String, Any?>

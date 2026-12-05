@@ -36,3 +36,16 @@ for name, body in branches.items():
     pos = matches[0].end()
     s = s[:pos] + '\n    if (getenv("IRECV_QEMU_SOCKET")) { ' + body + ' }\n' + s[pos:]
 source.write_text(s)
+
+# Expose the raw USB PID in query output so the Android worker can distinguish
+# the exact DFU (0x1227) and Recovery (0x1281) enumerations.
+tool_source = tool.read_text()
+needle = '\\t\\tprintf("CPID: 0x%04x\\\\n", devinfo->cpid);'
+if tool_source.count(needle) != 1:
+    raise SystemExit("pinned irecovery CPID output anchor count mismatch")
+tool_source = tool_source.replace(
+    needle,
+    needle + '\\n\\t\\tprintf("PID: 0x%04x\\\\n", devinfo->pid);',
+    1,
+)
+tool.write_text(tool_source)

@@ -13,7 +13,7 @@ internal class RecoveryBridge(private val context: Context) {
     private val binary get() = File(context.applicationInfo.nativeLibraryDir, "libusb_recovery_bridge.so")
     private val runRoot get() = File(context.filesDir, "recovery-run")
     private val logs get() = File(context.filesDir, "service-logs")
-    private var child: Process? = null
+    private var child: java.lang.Process? = null
     @Volatile var rpcSocket: String? = null
         private set
     @Volatile var tcpEndpoint: String? = null

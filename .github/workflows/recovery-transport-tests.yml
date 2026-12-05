@@ -31,11 +31,12 @@ jobs:
       - name: Compile and run Recovery transport tests
         run: sh Android/native-services/recovery/tests/run.sh
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install pinned Android NDK
-        run: sdkmanager "ndk;28.2.13676358"
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
       - name: Cross-compile Recovery bridge for Android arm64
         shell: bash

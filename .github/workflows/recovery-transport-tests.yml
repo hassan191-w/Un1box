@@ -1,0 +1,35 @@
+name: Recovery transport tests
+
+on:
+  push:
+    branches: [recovery-android-transport-research]
+    paths:
+      - "Android/native-services/recovery/**"
+      - "Android/packaging/build-mobile-android.py"
+      - "Android/app/src/main/java/org/un1box/android/RecoveryBridge.kt"
+      - "Android/app/src/main/java/org/un1box/android/EngineService.kt"
+      - ".github/workflows/recovery-transport-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Android/native-services/recovery/**"
+      - "Android/packaging/build-mobile-android.py"
+      - "Android/app/src/main/java/org/un1box/android/RecoveryBridge.kt"
+      - "Android/app/src/main/java/org/un1box/android/EngineService.kt"
+      - ".github/workflows/recovery-transport-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  recovery-transport:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Compile and run Recovery transport tests
+        run: sh Android/native-services/recovery/tests/run.sh
+
+      - name: Validate Android services build recipe syntax
+        run: python3 -m py_compile Android/packaging/build-mobile-android.py

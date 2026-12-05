@@ -265,8 +265,11 @@ class EngineService : Service() {
                 if (coldRecovery) Native.recoverStart(libraryRoot, recordId, headphones) else Native.start(libraryRoot, recordId, headphones)
             } else {
                 android.system.Os.setenv("IT_BOOT_MODE", bootMode, true)
-                Native.start(libraryRoot, recordId, headphones)
-                finally { android.system.Os.unsetenv("IT_BOOT_MODE") }
+                try {
+                    Native.start(libraryRoot, recordId, headphones)
+                } finally {
+                    android.system.Os.unsetenv("IT_BOOT_MODE")
+                }
             }
             if (error.isEmpty()) {
                 File(filesDir, "worker-stop-error.txt").delete()

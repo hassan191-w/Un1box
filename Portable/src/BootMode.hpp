@@ -1,6 +1,6 @@
 #pragma once
 
-#include <algorithm>
+#include <algorithm>\n#include <cstddef>
 #include <string>
 
 namespace lt {
@@ -13,7 +13,7 @@ inline bool boot_mode_requires_ibss(const std::string &mode)
 /* The upstream N72 ROM-DFU setup blanks only the LLB/iBoot image region. */
 inline bool prepare_n72_secure_rom_nor(std::string &nor)
 {
-    constexpr size_t image_begin = 0x8000;
+    constexpr std::size_t image_begin = 0x8000;
     constexpr size_t image_end = 0xfc000;
     if (nor.size() < image_end)
         return false;

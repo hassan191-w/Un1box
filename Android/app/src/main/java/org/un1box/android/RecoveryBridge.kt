@@ -14,6 +14,7 @@ internal class RecoveryBridge(private val context: Context) {
     private val runRoot get() = File(context.filesDir, "recovery-run")
     private val logs get() = File(context.filesDir, "service-logs")
     private var child: java.lang.Process? = null
+    private var previousUsbEndpoint: String? = null
     @Volatile var rpcSocket: String? = null
         private set
     @Volatile var tcpEndpoint: String? = null
@@ -69,6 +70,7 @@ internal class RecoveryBridge(private val context: Context) {
                 return "Recovery bridge reported an invalid listener configuration."
             }
 
+            previousUsbEndpoint = qemuSocket
             rpcSocket = rpc.absolutePath
             tcpEndpoint = endpoint
             Os.setenv("IRECV_QEMU_SOCKET", rpc.absolutePath, true)
@@ -103,6 +105,10 @@ internal class RecoveryBridge(private val context: Context) {
         rpcSocket = null
         tcpEndpoint = null
         runCatching { Os.unsetenv("IRECV_QEMU_SOCKET") }
+        previousUsbEndpoint?.let { endpoint ->
+            runCatching { Os.setenv("IT_USB_TCP", endpoint, true) }
+        }
+        previousUsbEndpoint = null
         child?.let { process ->
             runCatching {
                 process.destroy()

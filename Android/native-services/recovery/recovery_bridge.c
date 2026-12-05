@@ -439,18 +439,44 @@ static int rpc_bulk(struct bridge *bridge, const uint8_t *payload,
     if ((incoming && payload_length != URW_TRANSFER_HEADER_SIZE) ||
         (!incoming && payload_length != URW_TRANSFER_HEADER_SIZE + length))
         return URW_TCPUSB_IO_ERROR;
-    if (timeout == 0)
+    if (timeout < 1000)
         timeout = 1000;
+
+    /* Match libirecovery's stream policy: large OUTs are sent in 16 KiB
+     * pieces; large INs return one 16 KiB piece per RPC request. */
+    uint32_t transfer_length = length;
+    if (incoming && transfer_length > URW_MAX_TCPUSB_TRANSFER)
+        transfer_length = USB_CHUNK;
     uint8_t *buffer = NULL;
-    if (length) {
-        buffer = incoming ? malloc(length) : (uint8_t *)(payload + URW_TRANSFER_HEADER_SIZE);
-        if (!buffer && incoming)
+    if (transfer_length) {
+        buffer = incoming ? malloc(transfer_length)
+                          : (uint8_t *)(payload + URW_TRANSFER_HEADER_SIZE);
+        if (incoming && !buffer)
             return URW_TCPUSB_IO_ERROR;
     }
+
     uint32_t done = 0;
-    if (length == 0) {
+    if (!incoming && length > URW_MAX_TCPUSB_TRANSFER) {
+        while (done < length) {
+            uint32_t chunk = length - done;
+            if (chunk > USB_CHUNK)
+                chunk = USB_CHUNK;
+            size_t count = 0;
+            int rc = urw_tcpusb_transfer(&bridge->usb, endpoint, buffer + done,
+                                         (uint16_t)chunk, 0, timeout, &count);
+            if (rc < 0) {
+                if (rc == URW_TCPUSB_DISCONNECTED)
+                    close_guest(bridge);
+                return rc;
+            }
+            if (count == 0 || count != chunk)
+                return URW_TCPUSB_IO_ERROR;
+            done += (uint32_t)count;
+        }
+    } else {
         size_t count = 0;
-        int rc = urw_tcpusb_transfer(&bridge->usb, endpoint, NULL, 0, 0,
+        int rc = urw_tcpusb_transfer(&bridge->usb, endpoint, buffer,
+                                     (uint16_t)transfer_length, 0,
                                      timeout, &count);
         if (rc < 0) {
             if (rc == URW_TCPUSB_DISCONNECTED)
@@ -460,29 +486,10 @@ static int rpc_bulk(struct bridge *bridge, const uint8_t *payload,
             return rc;
         }
         done = (uint32_t)count;
+        if (!incoming && done != length)
+            return URW_TCPUSB_IO_ERROR;
     }
-    while (done < length) {
-        uint32_t chunk = length - done;
-        if (chunk > USB_CHUNK)
-            chunk = USB_CHUNK;
-        size_t count = 0;
-        int rc = urw_tcpusb_transfer(&bridge->usb, endpoint, buffer + done,
-                                     (uint16_t)chunk, 0, timeout, &count);
-        if (rc < 0) {
-            if (rc == URW_TCPUSB_DISCONNECTED)
-                close_guest(bridge);
-            if (incoming)
-                free(buffer);
-            return rc;
-        }
-        done += (uint32_t)count;
-        if (count < chunk) {
-            if (!incoming) {
-                return URW_TCPUSB_IO_ERROR;
-            }
-            break;
-        }
-    }
+
     if (incoming && done) {
         *reply = buffer;
         *reply_length = done;

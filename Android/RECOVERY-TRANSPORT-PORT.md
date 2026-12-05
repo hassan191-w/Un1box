@@ -425,3 +425,12 @@ Remaining implementation gates: socket I/O with deadlines and EINTR handling,
 TCPUSB device-side bridge, libirecovery Android adapter/build recipe, worker
 process ownership/readiness, and mode-specific EngineService startup. No
 Recovery/DFU transition or APK build is claimed.
+
+The native Recovery transport primitives now also include
+`recovery_io.h`: deadline-based `poll()` readiness, complete send/receive
+loops, EINTR/EAGAIN handling, EOF distinction, and `MSG_NOSIGNAL` on sends.
+The socket tests cover a 64 KiB stream over a socketpair, read timeout, orderly
+EOF, and a closed-peer send without process termination. The wire codec also
+validates the 12-byte TCPUSB capability hello (magic, version, reserved field,
+and maximum transaction size); this handshake is required by the pinned QEMU
+TCPUSB device revision.

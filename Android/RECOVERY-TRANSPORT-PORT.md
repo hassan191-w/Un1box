@@ -95,13 +95,13 @@ Evidence paths in the pinned upstream engine: docs/research/n72-dfu-recovery.md;
 
 ## Critical Android bridge topology mismatch (2026-12-05)
 
-The existing Android UsbBridge is not a drop-in host for the upstream recovery bridge. UsbBridge launches libusbmuxd_qemu; QEMU dials its Unix qemu.sock via IT_USB_TCP, while libimobiledevice clients use its separate mux.sock. The upstream recovery design instead requires QEMU to dial a TCPUSB listener (or a dedicated Unix listener implementing the same 6-byte packet protocol), while libirecovery talks to a second Unix RPC socket. These are different protocols and roles even though both are described as USB bridges.
+The existing Android UsbBridge is not a drop-in host for the upstream recovery bridge. UsbBridge launches libusbmuxd_qemu; QEMU dials its Unix qemu.sock via IT_USB_TCP, while libimobiledevice clients use its separate mux.sock. The upstream recovery design instead requires QEMU to dial a TCPUSB listener (or a dedicated Unix listener implementing the same 5-byte packet protocol), while libirecovery talks to a second Unix RPC socket. These are different protocols and roles even though both are described as USB bridges.
 
 Therefore, pointing IRECV_QEMU_SOCKET at the existing UsbBridge qemu.sock is invalid: that socket speaks the TCPUSB packet protocol, not the libirecovery RPC framing. Conversely, pointing QEMU IT_USB_TCP at the libirecovery RPC socket is also invalid. Both endpoints need an explicit adapter topology.
 
 Safe integration choices are: (A) implement an Android-native service with a TCPUSB listener for QEMU plus a separate Unix RPC listener for libirecovery, and a tested handoff to the existing usbmuxd-QEMU bridge after the guest enters normal mode; or (B) extend the existing USB daemon only if its protocol boundary can be changed without breaking normal usbmuxd clients. Option A is the lower-risk separation. Keep the current normal-mode UsbBridge intact until the DFU/recovery bridge has readiness checks, mode detection from real USB descriptors, bounded transfer handling, and handoff tests.
 
-Important QEMU detail: IT_USB_TCP accepts either host:port or an absolute Unix socket path. In this revision QEMU is the client. The current Android path sets IT_USB_TCP to qemu.sock, which is correct for the existing usbmuxd-QEMU daemon, but it is not the upstream TCPUSB recovery listener unless that listener is deliberately implemented on that socket with the exact 6-byte TCPUSB framing.
+Important QEMU detail: IT_USB_TCP accepts either host:port or an absolute Unix socket path. In this revision QEMU is the client. The current Android path sets IT_USB_TCP to qemu.sock, which is correct for the existing usbmuxd-QEMU daemon, but it is not the upstream TCPUSB recovery listener unless that listener is deliberately implemented on that socket with the exact 5-byte TCPUSB framing.
 
 
 

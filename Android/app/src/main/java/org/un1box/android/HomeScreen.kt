@@ -109,6 +109,7 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
                 Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
+                Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
             }
         },
         end = { StatusPill(host.status) })

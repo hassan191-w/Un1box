@@ -1,4 +1,5 @@
 #include "Internal.hpp"
+#include "BootMode.hpp"
 #include "Carrier.hpp"
 #include <algorithm>
 #include <array>
@@ -1751,6 +1752,8 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         const std::string boot_mode = requested_boot_mode ? requested_boot_mode : "normal";
         lt::require(boot_mode == "normal" || boot_mode == "recovery" || boot_mode == "dfu",
                     "IT_BOOT_MODE must be normal, recovery or dfu");
+        if (const char *reason = lt::boot_mode_unavailable_reason(boot_mode))
+            lt::require(false, reason, LT_UNSUPPORTED);
         lt::require(boot_mode == "normal" || n72,
                     "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap)",
                     LT_UNSUPPORTED);

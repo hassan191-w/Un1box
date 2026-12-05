@@ -57,9 +57,6 @@ int urw_tcpusb_packet(struct urw_tcpusb *usb, uint8_t endpoint, uint8_t flags,
         return URW_TCPUSB_IO_ERROR;
     int64_t deadline = start + timeout_ms;
     uint32_t remaining;
-
-    if (transferred)
-        *transferred = 0;
     if (!usb || usb->fd < 0 || length > URW_MAX_TCPUSB_TRANSFER ||
         (length && !data) || (usb->max_transaction && length > usb->max_transaction))
         return URW_TCPUSB_IO_ERROR;
@@ -117,6 +114,8 @@ int urw_tcpusb_transfer(struct urw_tcpusb *usb, uint8_t endpoint,
                         uint8_t *data, uint16_t length, uint8_t flags,
                         uint32_t timeout_ms, size_t *transferred)
 {
+    if (transferred)
+        *transferred = 0;
     int64_t start = urw_monotonic_ms();
     if (start < 0)
         return URW_TCPUSB_IO_ERROR;
@@ -158,7 +157,7 @@ static int urw_tcpusb_zero_stage(struct urw_tcpusb *usb, uint8_t endpoint,
 {
     size_t count = 0;
     int rc = urw_tcpusb_transfer(usb, endpoint, NULL, 0, 0, timeout_ms, &count);
-    return rc == 0 && count == 0 ? 0 : URW_IO_ERROR;
+    return rc == 0 && count == 0 ? 0 : URW_TCPUSB_IO_ERROR;
 }
 
 int urw_tcpusb_control(struct urw_tcpusb *usb, uint8_t kind, uint8_t request,

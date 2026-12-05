@@ -268,7 +268,7 @@ static int urw_utf16le_to_utf8(const uint8_t *input, size_t input_length,
         memcpy(output + out, encoded, n);
         out += n;
     }
-    output[out] = '\\0';
+    output[out] = '\0';
     return (int)out;
 }
 

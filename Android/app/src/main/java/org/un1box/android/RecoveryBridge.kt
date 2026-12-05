@@ -108,6 +108,8 @@ internal class RecoveryBridge(private val context: Context) {
     }
 
     fun stop() {
+        if (child == null && previousUsbEndpoint == null && rpcSocket == null && tcpEndpoint == null)
+            return
         rpcSocket = null
         tcpEndpoint = null
         runCatching { Os.unsetenv("IRECV_QEMU_SOCKET") }

@@ -219,10 +219,11 @@ class EngineService : Service() {
             }
             val libraryRoot = File(filesDir, "library").absolutePath
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
-            if (bootMode == "recovery") {
+            if (bootMode == "recovery" &&
+                (row?.getOrNull(2) != "n72ap" || row.getOrNull(3) != "7E18")) {
                 return Bundle().apply {
                     putString("state", "failed")
-                    putString("error", "Recovery needs the matching iOS 3.1.3 iBSS uploaded after SecureROM enters DFU. The uploader is not implemented yet; use DFU for the verified SecureROM entry path.")
+                    putString("error", "Automatic Recovery currently requires the iPod touch 2G with the exact iOS 3.1.3 (7E18) firmware.")
                 }
             }
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
@@ -283,6 +284,16 @@ class EngineService : Service() {
                 // Pass the selected mode as a JNI argument. The native start path sets
                 // IT_BOOT_MODE before Storage builds QEMU argv and before QEMU initializes.
                 Native.start(libraryRoot, recordId, headphones, bootMode)
+            }
+            if (error.isEmpty() && bootMode == "recovery") {
+                error = try {
+                    val rpc = recovery.rpcSocket
+                        ?: throw IllegalStateException("The private Recovery RPC socket was not retained.")
+                    RecoveryIbsSUpload.enterRecovery(this@EngineService, rpc)
+                    ""
+                } catch (failure: Throwable) {
+                    "DFU-to-Recovery transition failed: ${failure.message ?: failure.javaClass.simpleName}"
+                }
             }
             if (error.isEmpty()) {
                 File(filesDir, "worker-stop-error.txt").delete()

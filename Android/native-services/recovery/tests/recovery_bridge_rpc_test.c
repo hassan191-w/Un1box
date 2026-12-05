@@ -66,6 +66,24 @@ static void *mock_qemu(void *opaque)
         struct urw_tcpusb_header h = read_frame(args->fd);
         assert(h.endpoint == 0 && h.flags == 2 && h.length == 0);
         write_frame(args->fd, 0, 0, 0, NULL);
+    } else if (args->scenario == 6) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        uint8_t setup[8];
+        assert(h.address == 1 && h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[0] == 0x80 && setup[1] == 6 &&
+               urw_get_le16(setup + 2) == 0x0100);
+        write_frame(args->fd, 1, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.address == 1 && h.endpoint == 0x80 && h.length == 18);
+        const uint8_t restore_descriptor[] = {
+            18, 1, 0, 2, 0, 0, 0, 64, 0xac, 0x05, 0x90, 0x12,
+            0, 1, 0, 0, 1, 1
+        };
+        write_frame(args->fd, 1, 0x80, 18, restore_descriptor);
+        h = read_frame(args->fd);
+        assert(h.address == 1 && h.endpoint == 0 && h.length == 0);
+        write_frame(args->fd, 1, 0, 0, NULL);
     } else if (args->scenario == 5) {
         struct urw_tcpusb_header h = read_frame(args->fd);
         assert(h.endpoint == 0xff && h.flags == 8 && h.length == 12);
@@ -255,7 +273,49 @@ int main(void)
     close(tcp_listener);
     bridge.tcp_listener = -1;
 
+    /* A real restore-kernel PID transition must trigger the same live handoff. */
+    bridge.tcp_listener = -1;
+    bridge.handed_off = false;
+    bridge.connected = true;
+    bridge.usb.address = 1;
+    bridge.usb.max_transaction = URW_MAX_TCPUSB_TRANSFER;
+    bridge.info.product_id = 0x1227;
+    snprintf(bridge.handoff_path, sizeof(bridge.handoff_path),
+             "/tmp/un1box-recovery-transition-%ld.sock", (long)getpid());
+    unlink(bridge.handoff_path);
+    int transition_listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(transition_listener >= 0);
+    struct sockaddr_un transition_address;
+    memset(&transition_address, 0, sizeof(transition_address));
+    transition_address.sun_family = AF_UNIX;
+    memcpy(transition_address.sun_path, bridge.handoff_path,
+           strlen(bridge.handoff_path) + 1);
+    assert(bind(transition_listener, (struct sockaddr *)&transition_address,
+                sizeof(transition_address)) == 0);
+    assert(listen(transition_listener, 1) == 0);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    bridge.guest_fd = sockets[0];
+    bridge.usb.fd = sockets[0];
+    args.fd = sockets[1];
+    args.scenario = 6;
+    assert(pthread_create(&thread, NULL, mock_qemu, &args) == 0);
+    result = query_device(&bridge, &reply, &reply_length);
+    assert(result == -1 && bridge.handed_off && bridge.guest_fd == -1);
+    assert(pthread_join(thread, NULL) == 0);
+    int transition_mux = accept(transition_listener, NULL, NULL);
+    assert(transition_mux >= 0);
+    const uint8_t transition_bytes[] = "restore-pid-triggered";
+    uint8_t transition_read[40] = {0};
+    assert(urw_send_all(sockets[1], transition_bytes, sizeof(transition_bytes), 2000) == URW_IO_OK);
+    assert(urw_recv_all(transition_mux, transition_read, sizeof(transition_bytes), 2000) == URW_IO_OK);
+    assert(memcmp(transition_read, transition_bytes, sizeof(transition_bytes)) == 0);
+    close(sockets[1]);
+    close(transition_mux);
+    close(transition_listener);
+    unlink(bridge.handoff_path);
+
     /* The Restore handoff must relay the same live byte stream in both directions. */
+    bridge.handed_off = false;
     bridge.tcp_listener = -1;
     snprintf(bridge.handoff_path, sizeof(bridge.handoff_path),
              "/tmp/un1box-recovery-handoff-%ld.sock", (long)getpid());

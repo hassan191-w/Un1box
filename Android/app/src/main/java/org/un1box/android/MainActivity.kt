@@ -1177,6 +1177,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         val timings = state.getString("timings") ?: ""; val started = SystemClock.elapsedRealtime()
         Thread({
             var name = ""; var selected = false
+            var recoveryAssetReady = false
+            val needsN72RecoveryAsset = board == "n72ap" && build == "7E18"
             val result = try {
                 checkNotNull(worker) { "Device worker unavailable" }
                 name = defaultDeviceName(board, build, firmwareTargets, devices.map { it.name })
@@ -1188,6 +1190,17 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                     if (result.isEmpty()) {
                         val created = worker.records().firstOrNull { it.getString("id") !in before }
                         selected = created != null && status !in listOf("running", "paused", "starting", "stopping") && worker.select(created.getString("id")).isEmpty()
+                        // The large IPSW is deleted below after import. Preserve its signed iBSS first,
+                        // so the later Recovery path does not depend on a file that preparation discards.
+                        if (needsN72RecoveryAsset && ipsw.isNotBlank()) {
+                            try {
+                                val retained = N72RecoveryFirmware.stage(this@MainActivity, File(ipsw))
+                                recoveryAssetReady = true
+                                AppLog.i("Retained verified N72/7E18 iBSS for Recovery at ${retained.absolutePath}")
+                            } catch (failure: Throwable) {
+                                AppLog.w("Could not retain N72/7E18 iBSS; keeping the original IPSW for retry", failure)
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) { e.message ?: "Device worker exited during import" }
@@ -1197,15 +1210,19 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 // The device holds its own copy now; the prepared output and the IPSW only take space.
                 File(destination).walkTopDown().forEach { it.setWritable(true, true) }
                 File(destination).deleteRecursively(); File("$destination.native.log").delete()
-                if (ipsw.startsWith(filesDir.absolutePath)) File(ipsw).delete()
+                if (ipsw.startsWith(filesDir.absolutePath) && (!needsN72RecoveryAsset || recoveryAssetReady)) File(ipsw).delete()
             }
             handler.post {
                 busy = false; preparedImportInFlight = false; prep.importError = result
                 if (result.isEmpty()) {
                     retainedPreparedOutput = ""
                     if (PreparationNote.read(this)?.optString("destination") == destination) PreparationNote.clear(this)
-                    if (ipsw.startsWith(filesDir.absolutePath)) prep.ipswPath = ""
-                    getSharedPreferences("preparation-imports", MODE_PRIVATE).edit().putString("preparedImported", destination).remove("pendingPrepared").remove("ipsw").apply()
+                    val mayDiscardIpsw = !needsN72RecoveryAsset || recoveryAssetReady
+                    if (ipsw.startsWith(filesDir.absolutePath) && mayDiscardIpsw) prep.ipswPath = ""
+                    val imports = getSharedPreferences("preparation-imports", MODE_PRIVATE).edit()
+                        .putString("preparedImported", destination).remove("pendingPrepared")
+                    if (mayDiscardIpsw) imports.remove("ipsw") else if (ipsw.isNotBlank()) imports.putString("ipsw", ipsw)
+                    imports.apply()
                     refreshDevices(); releaseFirmware(); preparationOpen = false; prep.preparation = null; prep.step = PrepareStep.DEVICE
                     if (selected) {
                         setup.reset(firstRun = false); setup.created = name; setup.step = SetupStep.DONE; overlay = Screen.SETUP

@@ -95,7 +95,7 @@ internal object RecoveryIbsSUpload {
     }
 
     fun runRecoveryCommand(command: String, rpcSocket: String): String {
-        require(command.isNotBlank() && command.length <= 512 && '\\n' !in command && '\\r' !in command) {
+        require(command.isNotBlank() && command.length <= 512 && '\n' !in command && '\r' !in command) {
             "Enter one iBoot command (up to 512 characters)."
         }
         require(rpcSocket.isNotBlank()) { "The Recovery RPC socket is unavailable." }

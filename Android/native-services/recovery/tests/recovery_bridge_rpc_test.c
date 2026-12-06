@@ -339,7 +339,9 @@ int main(void)
     close(tcp_listener);
     bridge.tcp_listener = -1;
 
-    /* A stale USB stream that returns a malformed descriptor response must
+    /* Regression: a malformed response on the old iBEC stream must not pin
+     * connected=true; a fresh TCPUSB session must be enumerated on the next query.
+     * A stale USB stream that returns a malformed descriptor response must
      * be discarded; the following query must accept the newly enumerated guest. */
     bridge.tcp_listener = socket(AF_INET, SOCK_STREAM, 0);
     assert(bridge.tcp_listener >= 0);

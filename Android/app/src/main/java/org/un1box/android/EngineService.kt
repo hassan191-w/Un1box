@@ -232,7 +232,7 @@ class EngineService : Service() {
             // Validate the retained, signed iBSS before consuming the one-shot guest worker.
             if (bootMode == "recovery") {
                 try {
-                    N72RecoveryFirmware.requireAvailable(this@EngineService)
+                    N72RecoveryFirmware.requireAvailable(File(libraryRoot, "records/$recordId/base"))
                 } catch (failure: Throwable) {
                     return Bundle().apply {
                         putString("state", "failed")

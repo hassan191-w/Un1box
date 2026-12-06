@@ -568,51 +568,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 overlay = null; devicesOpen = false; licensesOpen = false; preparationOpen = false
                 startGuest()
             }
-            override fun refreshRecoveryTools() {
-        val worker = engine ?: return
-        if (!recoveryQueryBusy.compareAndSet(false, true)) return
-        Thread({
-            val result = runCatching { worker.recoveryQuery() }
-                .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
-            handler.post {
-                recoveryInfoState = result
-                recoveryQueryBusy.set(false)
-                if (result.startsWith("ERROR:") && recoveryOutputState.isEmpty()) recoveryOutputState = result
-            }
-        }, "recovery-device-query").start()
-    }
-    override fun exitRecovery() {
-        val worker = engine ?: return
-        if (recoveryToolsBusy) return
-        recoveryToolsBusy = true
-        Thread({
-            val result = runCatching {
-                val first = worker.recoveryCommand("setenv auto-boot true")
-                check(first.startsWith("OK:")) { first }
-                val second = worker.recoveryCommand("saveenv")
-                check(second.startsWith("OK:")) { second }
-                val third = worker.recoveryCommand("reboot")
-                check(third.startsWith("OK:")) { third }
-                third
-            }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
-            handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
-        }, "recovery-exit").start()
-    }
-    override fun rebootRecovery() = runRecoveryCommand("reboot")
-    override fun runRecoveryCommand(command: String) {
-        val worker = engine ?: return
-        if (recoveryToolsBusy) return
-        recoveryToolsBusy = true
-        Thread({
-            val result = runCatching { worker.recoveryCommand(command) }
-                .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
-            handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
-        }, "recovery-console").start()
-    }
-    override fun pickRecoveryFile() {
-        if (recoveryToolsBusy) return
-        recoveryFilePicker.launch(arrayOf("*/*"))
-    }
     override fun stop() = stopGuest()
             override fun scaling(method: ScreenScaling, multiple: Int) { settings.scaling = method; settings.integerScale = multiple; applySettings() }
             override fun fullscreen(on: Boolean) = navigate(if (on) Screen.FULLSCREEN else Screen.HOME)
@@ -651,6 +606,51 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             return
         }
         startGuest(bootMode = mode)
+    }
+    override fun refreshRecoveryTools() {
+        val worker = engine ?: return
+        if (!recoveryQueryBusy.compareAndSet(false, true)) return
+        Thread({
+    val result = runCatching { worker.recoveryQuery() }
+        .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+    handler.post {
+        recoveryInfoState = result
+        recoveryQueryBusy.set(false)
+        if (result.startsWith("ERROR:") && recoveryOutputState.isEmpty()) recoveryOutputState = result
+    }
+        }, "recovery-device-query").start()
+    }
+    override fun exitRecovery() {
+        val worker = engine ?: return
+        if (recoveryToolsBusy) return
+        recoveryToolsBusy = true
+        Thread({
+    val result = runCatching {
+        val first = worker.recoveryCommand("setenv auto-boot true")
+        check(first.startsWith("OK:")) { first }
+        val second = worker.recoveryCommand("saveenv")
+        check(second.startsWith("OK:")) { second }
+        val third = worker.recoveryCommand("reboot")
+        check(third.startsWith("OK:")) { third }
+        third
+    }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+    handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+        }, "recovery-exit").start()
+    }
+    override fun rebootRecovery() = runRecoveryCommand("reboot")
+    override fun runRecoveryCommand(command: String) {
+        val worker = engine ?: return
+        if (recoveryToolsBusy) return
+        recoveryToolsBusy = true
+        Thread({
+    val result = runCatching { worker.recoveryCommand(command) }
+        .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+    handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+        }, "recovery-console").start()
+    }
+    override fun pickRecoveryFile() {
+        if (recoveryToolsBusy) return
+        recoveryFilePicker.launch(arrayOf("*/*"))
     }
     override fun stop() = stopGuest()
     override fun forceStop() {

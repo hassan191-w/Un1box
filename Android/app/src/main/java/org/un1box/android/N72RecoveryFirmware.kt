@@ -35,8 +35,6 @@ internal object N72RecoveryFirmware {
         return file
     }
 
-    fun requireAvailable(preparedBase: File): File {
-        val file = imageFile(preparedBase)
-        return requireImg3(preparedBase, IMAGE_NAME, "iBSS")
-    }
+    fun requireAvailable(preparedBase: File): File =
+        requireImg3(preparedBase, IMAGE_NAME, "iBSS")
 }

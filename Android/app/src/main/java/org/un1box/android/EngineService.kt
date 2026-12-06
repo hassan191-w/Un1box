@@ -234,10 +234,10 @@ class EngineService : Service() {
             val libraryRoot = File(filesDir, "library").absolutePath
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
             if (bootMode == "recovery" &&
-                (row?.getOrNull(2) != "n72ap" || row?.getOrNull(3) != "7E18")) {
+                (row?.getOrNull(2) != "n72ap" || row?.getOrNull(3) !in setOf("7E18", "8C148"))) {
                 return Bundle().apply {
                     putString("state", "failed")
-                    putString("error", "Automatic Recovery currently requires the iPod touch 2G with the exact iOS 3.1.3 (7E18) firmware.")
+                    putString("error", "Automatic Recovery supports only the iPod touch 2G builds 7E18 and 8C148.")
                 }
             }
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {

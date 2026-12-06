@@ -1753,11 +1753,14 @@ static bool prepare_n72_recovery_nor(std::string &nor) {
     if (offset == std::string::npos || offset + sizeof(from) - 1 > common_end ||
         nor[common_end - 1] != '\0')
         return false;
-    // The common partition has fixed size; move its NUL-terminated entries one byte
-    // to the right to accommodate "false", preserving all following entries.
+    // Move only the used common-variable bytes (including the final NUL), not
+    // the whole partition: the next CHRP partition begins exactly at common_end.
+    const size_t source = offset + sizeof(from) - 1;
+    const size_t last_used = nor.find_last_not_of('\0', common_end - 1);
+    if (last_used == std::string::npos || source > last_used + 1 || last_used + 2 > common_end)
+        return false;
     std::memmove(nor.data() + offset + sizeof(to) - 1,
-                 nor.data() + offset + sizeof(from) - 1,
-                 common_end - (offset + sizeof(from) - 1));
+                 nor.data() + source, last_used + 2 - source);
     std::memcpy(nor.data() + offset, to, sizeof(to) - 1);
 
     uLong sum = adler32(0L, Z_NULL, 0);

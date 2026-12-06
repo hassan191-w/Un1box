@@ -348,7 +348,11 @@ static int query_device(struct bridge *bridge, uint8_t **reply,
         if (reset) {
             int rc = urw_tcpusb_reset_and_enumdone(&bridge->usb, 3000);
             if (rc != 0) {
-                if (rc == URW_TCPUSB_DISCONNECTED)
+                /* A protocol error after an iBoot stage handoff means the old
+                 * USB stream may still be open but no longer describes the
+                 * current device. Drop it so the next query accepts QEMU's
+                 * freshly enumerated Recovery connection. */
+                if (rc == URW_TCPUSB_DISCONNECTED || rc == URW_TCPUSB_IO_ERROR)
                     close_guest(bridge);
                 return rc;
             }
@@ -356,7 +360,7 @@ static int query_device(struct bridge *bridge, uint8_t **reply,
         uint8_t descriptor[URW_USB_DEVICE_DESCRIPTOR_SIZE];
         int rc = urw_tcpusb_device_descriptor(&bridge->usb, descriptor, 5000);
         if (rc != 0) {
-            if (rc == URW_TCPUSB_DISCONNECTED)
+            if (rc == URW_TCPUSB_DISCONNECTED || rc == URW_TCPUSB_IO_ERROR)
                 close_guest(bridge);
             return rc;
         }
@@ -372,7 +376,7 @@ static int query_device(struct bridge *bridge, uint8_t **reply,
                                        5000);
         }
         if (rc < 0) {
-            if (rc == URW_TCPUSB_DISCONNECTED)
+            if (rc == URW_TCPUSB_DISCONNECTED || rc == URW_TCPUSB_IO_ERROR)
                 close_guest(bridge);
             return rc;
         }

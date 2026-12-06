@@ -58,6 +58,7 @@ on:
       - "Android/native-services/recovery/irecovery_transport.inc"
       - "Android/native-services/recovery/irecovery_jni.c"
       - "Android/native-services/recovery/recovery_bridge.c"
+      - "Android/app/src/main/java/org/un1box/android/**"
       - ".github/workflows/android-perf-apk.yml"
   pull_request:
     branches: [main]

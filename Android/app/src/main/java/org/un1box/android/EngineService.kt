@@ -243,17 +243,14 @@ class EngineService : Service() {
             if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
                 return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
             }
-            // Validate the retained, signed iBSS before consuming the one-shot guest worker.
+            // Direct-iBoot Recovery needs the prepared full NOR and decrypted iBoot;
+            // the Android worker no longer requires separate iBSS/iBEC upload assets.
             if (bootMode == "recovery") {
-                try {
-                    val preparedBase = File(libraryRoot, "records/$recordId/base")
-                    N72RecoveryFirmware.requireAvailable(preparedBase)
-                    N72RecoveryFirmware.requireIbecAvailable(preparedBase)
-                    N72RecoveryFirmware.requireRecoveryPicture(preparedBase)
-                } catch (failure: Throwable) {
+                val preparedBase = File(libraryRoot, "records/$recordId/base")
+                if (!File(preparedBase, "nor.bin").isFile || !File(preparedBase, "iBoot.bin").isFile) {
                     return Bundle().apply {
                         putString("state", "failed")
-                        putString("error", "Recovery was not started: ${failure.message ?: "verified N72 iBSS is unavailable"}. Your normal iOS installation has not been changed.")
+                        putString("error", "Recovery was not started: the prepared N72 NOR or iBoot.bin is missing. Normal iOS data was not changed.")
                     }
                 }
             }

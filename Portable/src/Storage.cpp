@@ -1844,17 +1844,16 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         auto option = [&](const std::string &k, const std::string &v) { machine += "," + k + "=" + escape(v); };
         if (n72) {
             option("boot-args", "amfi_allow_any_signature=1 cs_enforcement_disable=1");
-            // A boot-mode request must enter the emulated SecureROM, never the direct-iBoot
-            // shortcut. DFU appears from BootROM; Recovery additionally needs a real iBSS
-            // upload over the DFU transport (the Android uploader is a separate follow-up).
-            option("direct-iboot", boot_mode == "normal" && route.strategy == "iboot"
+            // Normal and Recovery use the known-working decrypted iBoot shortcut.
+            // DFU deliberately disables it and boots the emulated SecureROM.
+            option("direct-iboot", boot_mode != "dfu" && route.strategy == "iboot"
                                       ? (d->base / "iBoot.bin").string() : "");
             option("direct-llb", "");
             option("bootrom", c->bootrom_path);
             if (boot_mode != "normal") {
                 option("usb-attached", "on");
-                std::fprintf(stderr, "[IT_BOOT] requested=%s direct-iBoot=off; SecureROM path selected\\n",
-                             boot_mode.c_str());
+                std::fprintf(stderr, "[IT_BOOT] requested=%s direct-iBoot=%s\\n",
+                             boot_mode.c_str(), boot_mode == "dfu" ? "off (SecureROM)" : "on");
             }
             option("nor", nor_input);
             if (!image_store)

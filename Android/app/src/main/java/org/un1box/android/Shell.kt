@@ -248,7 +248,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                     Spacer(Modifier.height(10.dp))
                     Text("iBoot Console", style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(
-                        value = command, onValueChange = { if (it.length <= 512 && '\\n' !in it && '\\r' !in it) command = it },
+                        value = command, onValueChange = { if (it.length <= 512 && '\n' !in it && '\r' !in it) command = it },
                         modifier = Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("Command") }
                     )

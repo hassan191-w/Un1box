@@ -22,6 +22,7 @@ add_library(un1box_jni SHARED
     ../../../../native-services/recovery/recovery_tcpusb.c
 )
 target_include_directories(un1box_jni PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native-services/recovery")
+target_compile_definitions(un1box_jni PRIVATE UN1BOX_RECOVERY_IN_PROCESS=1)
 # Optimize all shared runtime/storage/SHA-256 sources and JNI glue in Debug
 # (which non-debuggable CI/release APKs also assemble via -Pdebuggable=false)
 # without replacing debug symbols/assertion flags or changing Release policy.

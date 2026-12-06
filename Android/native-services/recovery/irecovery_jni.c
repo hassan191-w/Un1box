@@ -154,7 +154,7 @@ done:
         if (diag && diag[0]) {
             size_t used = strlen(output);
             if (used < sizeof(output) - 1)
-                snprintf(output + used, sizeof(output) - used, "\\nTransport: %.240s", diag);
+                snprintf(output + used, sizeof(output) - used, "\nTransport: %.240s", diag);
         }
     }
     (*env)->ReleaseStringUTFChars(env, file_path, path);

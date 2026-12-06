@@ -24,7 +24,7 @@ internal object RecoveryIbsSUpload {
         // upload iBSS/iBEC here; verify that iBoot actually enumerates in Recovery.
         AppLog.i("$expectedProduct iBoot Recovery: waiting for USB Recovery enumeration.")
         val output = awaitMode("Recovery", rpcSocket, 90, logQueries = true)
-        runCatching { log.writeText(output + "\\n") }
+        runCatching { log.writeText(output + "\n") }
         requireDeviceIdentity(output, "Recovery", "0x1281", expectedCpid, expectedProduct)
         AppLog.i("$expectedProduct Recovery confirmed by libirecovery: CPID $expectedCpid, PID 0x1281.")
     }
@@ -61,7 +61,7 @@ internal object RecoveryIbsSUpload {
             "Unexpected product identity while expecting $expectedProduct $expectedMode: ${output.takeLast(1200)}"
         }
         check(output.contains("PID: $expectedPid", ignoreCase = true)) {
-            "Expected USB PID $expectedPid while expecting N72 $expectedMode: ${output.takeLast(1200)}"
+            "Expected USB PID $expectedPid while expecting $expectedProduct $expectedMode: ${output.takeLast(1200)}"
         }
         check(output.contains("MODE: $expectedMode")) {
             "Expected $expectedMode but libirecovery reported: ${output.takeLast(1200)}"

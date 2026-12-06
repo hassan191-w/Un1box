@@ -9,9 +9,9 @@ internal object RecoveryIbsSUpload {
         System.loadLibrary("irecovery_jni")
     }
 
-    fun enterRecovery(context: Context, rpcSocket: String) {
+    fun enterRecovery(context: Context, rpcSocket: String, preparedBase: File) {
         require(rpcSocket.isNotBlank()) { "The private Recovery RPC socket is unavailable." }
-        val ibss = N72RecoveryFirmware.requireAvailable(context)
+        val ibss = N72RecoveryFirmware.requireAvailable(preparedBase)
         val before = awaitMode("DFU", 30)
         requireDeviceIdentity(before, "DFU", "0x1227")
 

@@ -48,9 +48,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override val recoveryOutput: String get() = recoveryOutputState
     override var recoveryToolsBusy by mutableStateOf(false)
         private set
-    override val recoveryToolsAvailable: Boolean get() =
-        recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery")
-    override val recoveryToolsInRecovery: Boolean get() = recoveryInfoState.contains("MODE: Recovery")
+    override val recoveryToolsAvailable: Boolean get() = status in listOf("starting", "running", "paused") &&
+        (recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery"))
+    override val recoveryToolsInRecovery: Boolean get() = status in listOf("starting", "running", "paused") &&
+        recoveryInfoState.contains("MODE: Recovery")
     private val recoveryQueryBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     // Each change of the guest's state, and each error and notice the user sees, goes into the app log (docs/LOGS.md).
     override var status: String

@@ -595,27 +595,6 @@ int urw_recovery_bridge_run(const char *rpc_path, const char *handoff_path, uint
     strcpy(bridge.rpc_path, rpc_path);
     strcpy(bridge.handoff_path, handoff_path);
     running = 1;
-    
-        if (!strcmp(argv[i], "--socket") && i + 1 < argc) {
-            if (strlen(argv[++i]) >= sizeof(bridge.rpc_path))
-                return 2;
-            strcpy(bridge.rpc_path, argv[i]);
-            have_socket = true;
-        } else if (!strcmp(argv[i], "--port") && i + 1 < argc) {
-            if (parse_port(argv[++i], &requested_port) != 0)
-                return 2;
-        } else if (!strcmp(argv[i], "--usbmuxd") && i + 1 < argc) {
-            if (strlen(argv[++i]) >= sizeof(bridge.handoff_path))
-                return 2;
-            strcpy(bridge.handoff_path, argv[i]);
-            have_handoff = true;
-        } else {
-            fprintf(stderr, "usage: %s --socket PATH --usbmuxd PATH [--port 0..65535]\n", argv[0]);
-            return 2;
-        }
-    }
-    if (!have_socket || !have_handoff)
-        return 2;
 
     const char *parent_signal = getenv("LT_PARENT_DEATH_SIGNAL");
     if (parent_signal && !strcmp(parent_signal, "1")) {

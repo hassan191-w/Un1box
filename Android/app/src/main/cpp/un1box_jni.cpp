@@ -1028,6 +1028,11 @@ JNI(start) jstring JNICALL Java_org_un1box_android_Native_start(JNIEnv *env,jobj
 JNI(recoverStart) jstring JNICALL Java_org_un1box_android_Native_recoverStart(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
     return start_runtime(env,root,id,true,headphones,"normal");
 }
+JNI(startRecovery) jstring JNICALL Java_org_un1box_android_Native_startRecovery(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
+    // A user-requested Recovery launch is an explicit cold recovery too: accept the
+    // retained writable overlay after an interrupted session, without deleting it.
+    return start_runtime(env,root,id,true,headphones,"recovery");
+}
 
 JNI(status) jobjectArray JNICALL Java_org_un1box_android_Native_status(JNIEnv *env,jobject) {
     std::lock_guard<std::mutex> lock(guard);

@@ -21,11 +21,19 @@ static __thread char qemu_last_diag[256];
 
 static void qdiag(const char *format, ...)
 {
+    char message[256];
     va_list args;
     va_start(args, format);
-    vsnprintf(qemu_last_diag, sizeof(qemu_last_diag), format, args);
+    vsnprintf(message, sizeof(message), format, args);
     va_end(args);
-    fprintf(stderr, "[irecovery-qemu] %s\n", qemu_last_diag);
+    fprintf(stderr, "[irecovery-qemu] %s\n", message);
+
+    /* Do not replace a real failure with a later successful probe. */
+    if (strstr(message, "failed") || strstr(message, "returned") ||
+        strstr(message, "invalid") || strstr(message, "malformed") ||
+        strstr(message, "mismatch")) {
+        snprintf(qemu_last_diag, sizeof(qemu_last_diag), "%s", message);
+    }
 }
 
 const char *irecv_qemu_last_error(void)

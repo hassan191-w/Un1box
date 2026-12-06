@@ -338,9 +338,10 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("fsboot", "reboot").forEach { quick ->
-                                    TextButton(onClick = { host.runRecoveryCommand(quick) },
-                                        enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy) { Text(quick) }
+                                listOf("fsboot", "go", "reboot").forEach { quick ->
+                                    TextButton(onClick = {
+                                        if (quick == "go") command = "go " else host.runRecoveryCommand(quick)
+                                    }, enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy) { Text(quick) }
                                 }
                             }
                             OutlinedTextField(value = command,

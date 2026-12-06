@@ -9,18 +9,24 @@ internal object RecoveryIbsSUpload {
         System.loadLibrary("irecovery_jni")
     }
 
-    fun enterRecovery(context: Context, rpcSocket: String, preparedBase: File) {
+    fun enterRecovery(
+        context: Context,
+        rpcSocket: String,
+        preparedBase: File,
+        expectedCpid: String = "0x8720",
+        expectedProduct: String = "iPod2,1",
+    ) {
         require(rpcSocket.isNotBlank()) { "The private Recovery RPC socket is unavailable." }
         val log = File(context.filesDir, "service-logs/recovery-irecovery-${android.os.Process.myPid()}.log")
         log.parentFile?.mkdirs()
 
-        // N72 Recovery now starts through direct-iboot with auto-boot=false in an
-        // isolated NOR copy. Do not send iBSS/iBEC; wait for iBoot's Recovery USB mode.
-        AppLog.i("N72 direct-iBoot Recovery: waiting for USB Recovery enumeration.")
+        // N72 and K48 Recovery start through their prepared iBoot/NOR paths. Do not
+        // upload iBSS/iBEC here; verify that iBoot actually enumerates in Recovery.
+        AppLog.i("$expectedProduct iBoot Recovery: waiting for USB Recovery enumeration.")
         val output = awaitMode("Recovery", rpcSocket, 90, logQueries = true)
         runCatching { log.writeText(output + "\\n") }
-        requireDeviceIdentity(output, "Recovery", "0x1281")
-        AppLog.i("N72 Recovery confirmed by libirecovery: CPID 0x8720, iPod2,1, PID 0x1281.")
+        requireDeviceIdentity(output, "Recovery", "0x1281", expectedCpid, expectedProduct)
+        AppLog.i("$expectedProduct Recovery confirmed by libirecovery: CPID $expectedCpid, PID 0x1281.")
     }
 
     private fun awaitMode(mode: String, rpcSocket: String, seconds: Int, logQueries: Boolean = false): String {
@@ -30,23 +36,29 @@ internal object RecoveryIbsSUpload {
         while (System.nanoTime() < deadline) {
             last = nativeQueryWithSocket(rpcSocket)
             if (logQueries && last != lastLogged) {
-                AppLog.i("N72 USB query while waiting for $mode: $last")
+                AppLog.i("USB query while waiting for $mode: $last")
                 lastLogged = last
             }
             if (!last.startsWith("ERROR:") && last.contains("MODE: $mode")) return last
             Thread.sleep(250)
         }
         throw IllegalStateException(
-            "Timed out waiting for N72 $mode enumeration. Last libirecovery query: ${last.takeLast(1200)}"
+            "Timed out waiting for $mode enumeration. Last libirecovery query: ${last.takeLast(1200)}"
         )
     }
 
-    private fun requireDeviceIdentity(output: String, expectedMode: String, expectedPid: String) {
-        check(output.contains("CPID: 0x8720", ignoreCase = true)) {
-            "Unexpected chip identity while expecting N72 $expectedMode: ${output.takeLast(1200)}"
+    private fun requireDeviceIdentity(
+        output: String,
+        expectedMode: String,
+        expectedPid: String,
+        expectedCpid: String,
+        expectedProduct: String,
+    ) {
+        check(output.contains("CPID: $expectedCpid", ignoreCase = true)) {
+            "Unexpected chip identity while expecting $expectedProduct $expectedMode: ${output.takeLast(1200)}"
         }
-        check(output.contains("PRODUCT: iPod2,1")) {
-            "Unexpected product identity while expecting N72 $expectedMode: ${output.takeLast(1200)}"
+        check(output.contains("PRODUCT: $expectedProduct")) {
+            "Unexpected product identity while expecting $expectedProduct $expectedMode: ${output.takeLast(1200)}"
         }
         check(output.contains("PID: $expectedPid", ignoreCase = true)) {
             "Expected USB PID $expectedPid while expecting N72 $expectedMode: ${output.takeLast(1200)}"

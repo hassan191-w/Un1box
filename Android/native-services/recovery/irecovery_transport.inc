@@ -30,8 +30,8 @@ static void qdiag(const char *format, ...)
 
     /* Do not replace a real failure with a later successful probe. */
     if (strstr(message, "failed") || strstr(message, "returned") ||
-        strstr(message, "invalid") || strstr(message, "malformed") ||
-        strstr(message, "mismatch")) {
+        strstr(message, "stage=") || strstr(message, "invalid") ||
+        strstr(message, "malformed") || strstr(message, "mismatch")) {
         snprintf(qemu_last_diag, sizeof(qemu_last_diag), "%s", message);
     }
 }

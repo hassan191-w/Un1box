@@ -60,6 +60,7 @@ on:
       - "Android/native-services/recovery/recovery_bridge.c"
       - "Android/app/src/main/java/org/un1box/android/**"
       - "crates/lighttouch-firmware/src/n72_recipe.rs"
+      - "crates/lighttouch-firmware/src/img3.rs"
       - ".github/workflows/android-perf-apk.yml"
   pull_request:
     branches: [main]

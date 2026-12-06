@@ -125,7 +125,7 @@ pub fn unencrypted_recovery(d: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
             }
             "TYPE" => {
                 let tag_data = &d[off + 12..off + 12 + data_len];
-                if !tag_data.starts_with(b"recm") {
+                if !(tag_data.starts_with(b"mcer") || tag_data.starts_with(b"recm")) {
                     return Err(crate::unsupported!("Recovery IMG3 TYPE tag is not recm"));
                 }
                 saw_type = true;
@@ -261,7 +261,7 @@ mod tests {
         d.extend_from_slice(&0u32.to_le_bytes());
         d.extend_from_slice(&0u32.to_le_bytes());
         d.extend_from_slice(b"mcer");
-        d.extend_from_slice(&tag(b"EPYT", b"recm"));
+        d.extend_from_slice(&tag(b"EPYT", b"mcer"));
         d.extend_from_slice(&tag(b"KBAG", &[1; 40]));
         d.extend_from_slice(&tag(b"ATAD", &[2; 16]));
         d.extend_from_slice(&tag(b"HSHS", &[3; 32]));

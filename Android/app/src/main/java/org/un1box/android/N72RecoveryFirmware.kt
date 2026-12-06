@@ -111,7 +111,7 @@ internal object N72RecoveryFirmware {
     private fun logImg3Structure(file: File) {
         try {
             val bytes = file.readBytes()
-            if (bytes.size < 0x14 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x33, 0x67, 0x6d, 0x49))) {
+            if (bytes.size < 0x14 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x49, 0x6d, 0x67, 0x33))) {
                 AppLog.w("[recovery-firmware] Verified N72 image does not have an IMG3 header.")
                 return
             }

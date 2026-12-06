@@ -7,6 +7,9 @@
 #include <time.h>
 #include "libirecovery.h"
 
+extern const char *irecv_qemu_last_error(void);
+extern void irecv_qemu_clear_error(void);
+
 static const char *mode_name(int mode)
 {
     switch (mode) {
@@ -84,6 +87,8 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass cl
         return (*env)->NewStringUTF(env, "ERROR: could not read native upload arguments");
     }
 
+    irecv_qemu_clear_error();
+
     if (setenv("IRECV_QEMU_SOCKET", socket_path, 1) != 0) {
         snprintf(output, sizeof(output), "ERROR: setenv IRECV_QEMU_SOCKET failed (%d)", errno);
         goto done;
@@ -144,6 +149,14 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass cl
 close_client:
     irecv_close(client);
 done:
+    if (strncmp(output, "ERROR:", 6) == 0) {
+        const char *diag = irecv_qemu_last_error();
+        if (diag && diag[0]) {
+            size_t used = strlen(output);
+            if (used < sizeof(output) - 1)
+                snprintf(output + used, sizeof(output) - used, "\\nTransport: %.240s", diag);
+        }
+    }
     (*env)->ReleaseStringUTFChars(env, file_path, path);
     (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
     return (*env)->NewStringUTF(env, output);

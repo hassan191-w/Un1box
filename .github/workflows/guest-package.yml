@@ -1,6 +1,7 @@
 name: Build iOS guest packages
 
 # This workflow builds armv6.itpack, armv7.itpack and the full guest-tools set. It does not build the Android APK or QEMU.
+# Keep this workflow in sync with the APK workflow's same-commit artifact validation.
 # The Android perf APK workflow consumes this exact serial-49 artifact; run this workflow first when no matching artifact exists.
 # The default engine revision is pinned with the Android workflow: its patch stack
 # must be rebased before either default is advanced to a newer perf revision.

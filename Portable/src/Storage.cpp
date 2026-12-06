@@ -1737,6 +1737,40 @@ static fs::path live_image_store(const fs::path &base, const fs::path &state) {
     return live;
 }
 }  // namespace lt
+static bool prepare_n72_recovery_nor(std::string &nor) {
+    constexpr size_t nvram = 0xFC000;
+    constexpr size_t bank_size = 0x2000;
+    constexpr size_t common_begin = nvram + 0x30;
+    constexpr size_t common_end = nvram + 0x820;
+    if (nor.size() < nvram + bank_size || nor[nvram] != 0x5A ||
+        nor.compare(nvram + 4, 5, "nvram") != 0 ||
+        nor.compare(nvram + 0x24, 6, "common") != 0)
+        return false;
+
+    static constexpr char from[] = "auto-boot=true";
+    static constexpr char to[] = "auto-boot=false";
+    auto first = nor.begin() + common_begin;
+    auto last = nor.begin() + common_end;
+    auto found = std::search(first, last, std::begin(from), std::end(from) - 1);
+    if (found == last || nor[common_end - 1] != '\0')
+        return false;
+
+    const size_t offset = size_t(found - nor.begin());
+    // The common partition has fixed size; move its NUL-terminated entries one byte
+    // to the right to accommodate "false", preserving all following entries.
+    std::memmove(nor.data() + offset + sizeof(to) - 1,
+                 nor.data() + offset + sizeof(from) - 1,
+                 common_end - (offset + sizeof(from) - 1));
+    std::memcpy(nor.data() + offset, to, sizeof(to) - 1);
+
+    uLong sum = adler32(0L, Z_NULL, 0);
+    sum = adler32(sum, reinterpret_cast<const Bytef *>(nor.data() + nvram + 0x14),
+                  static_cast<uInt>(bank_size - 0x14));
+    const uint32_t checksum = static_cast<uint32_t>(sum);
+    for (unsigned i = 0; i < 4; ++i)
+        nor[nvram + 0x10 + i] = static_cast<char>((checksum >> (8 * i)) & 0xFF);
+    return true;
+}
 lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, const char *const **argv, lt_error *e) {
     return lt::guard(e, [&] {
         lt::require(d && argc && argv, "null boot output");

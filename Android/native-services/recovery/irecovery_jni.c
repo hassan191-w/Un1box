@@ -46,10 +46,10 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeQuery(JNIEnv *env, jclass clazz
     }
     (void)irecv_devices_get_device_by_client(client, &device);
     snprintf(output, sizeof(output),
-             "CPID: 0x%04x\nPID: 0x%04x\nPRODUCT: %s\nMODE: %s\n",
+             "CPID: 0x%04x\nPID: 0x%04x\nPRODUCT: %s\nECID: 0x%016llx\nMODE: %s\n",
              info->cpid, info->pid,
              (device && device->product_type) ? device->product_type : "unknown",
-             mode_name(mode));
+             (unsigned long long)info->ecid, mode_name(mode));
     irecv_close(client);
     return (*env)->NewStringUTF(env, output);
 }
@@ -470,10 +470,10 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeQueryWithSocket(JNIEnv *env, jc
     if (!socket_path)
         return (*env)->NewStringUTF(env, "ERROR: could not read Recovery RPC socket");
     if (open_tool_client(socket_path, &client, &info, &device, &mode, output, sizeof(output)) == 0) {
-        snprintf(output, sizeof(output), "CPID: 0x%04x\nPID: 0x%04x\nPRODUCT: %s\nMODE: %s\n",
+        snprintf(output, sizeof(output), "CPID: 0x%04x\nPID: 0x%04x\nPRODUCT: %s\nECID: 0x%016llx\nMODE: %s\n",
                  info->cpid, info->pid,
                  (device && device->product_type) ? device->product_type : "unknown",
-                 mode_name(mode));
+                 (unsigned long long)info->ecid, mode_name(mode));
         irecv_close(client);
     } else {
         const char *diag = irecv_qemu_last_error();

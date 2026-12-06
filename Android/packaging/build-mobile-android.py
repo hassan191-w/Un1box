@@ -322,7 +322,7 @@ def main():
     if not irecovery_binary.read_bytes().startswith(b'\x7fELF'):
         raise RuntimeError('Refuse to package a non-ELF libirecovery executable')
 
-    # JNI-facing shared lib: query and iBSS upload happen inside the Android app process.
+    # JNI-facing shared lib: device-mode queries only; stock irecovery CLI performs iBSS upload.
     irecovery_jni = build / 'libirecovery_jni.so'
     run([cc] + flags.split() + ['-std=gnu11', '-DIRECV_STATIC',
                                 '-DPACKAGE_VERSION="qemu-93c117c"',

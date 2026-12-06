@@ -512,8 +512,7 @@ fn run_firmwarekit(
         .arg("--cache")
         .arg(cache)
         .arg("--language")
-        .arg(language())
-        .arg("--skip-setup");
+        .arg(language());
     if let Some(rom) = bootrom {
         command.arg("--bootrom").arg(rom);
     }

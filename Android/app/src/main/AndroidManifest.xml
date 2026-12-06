@@ -13,8 +13,10 @@
          for these systems are http:// (Cydia's own sources are): Android refuses cleartext
          without this, which is what "Cleartext HTTP traffic to apt.saurik.com not permitted"
          was. Everything the app itself talks to is https. -->
-    <application android:usesCleartextTraffic="true" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:allowBackup="false" android:supportsRtl="true">
+    <application android:extractNativeLibs="true" android:usesCleartextTraffic="true" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:allowBackup="false" android:supportsRtl="true">
         <profileable android:shell="${profileable}" />
+        <activity android:name=".IosFilesActivity" android:exported="false" android:label="iOS File Manager" />
+        <activity android:name=".AndroidDataActivity" android:exported="false" android:label="Android Data" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>

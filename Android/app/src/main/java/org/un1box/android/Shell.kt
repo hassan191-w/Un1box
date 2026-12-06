@@ -325,6 +325,13 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                                 enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.fillMaxWidth()) {
                                 Text("Send Payload / IMG3 (.img3 / .bin)")
                             }
+                            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()
+                                .testTag("physical_cydia_installer_unavailable")) {
+                                Text("Cydia — physical-device installer unavailable")
+                            }
+                            Text("Cydia package management currently targets the emulated guest. A verified N72 jailbreak and a physical-device package-install transport are not implemented, so this control stays disabled rather than reporting a false success.",
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFF9A6500),
+                                modifier = Modifier.padding(top = 6.dp))
                             Text("Firmware upload and NVRAM changes are enabled only in a verified Recovery session.",
                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFF607D8B), modifier = Modifier.padding(top = 8.dp))
                         }

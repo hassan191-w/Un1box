@@ -544,7 +544,7 @@ impl Board for N72Board {
     fn shipped(&self) -> Vec<String> {
         let mut v = vec!["nor.bin".to_string(), "gid-blobs.bin".to_string()];
         if self.major >= 3 {
-            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into(), "iBSS.recovery.img3".into(), "iBEC.recovery.img3".into()]);
+            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into(), "iBSS.recovery.img3".into(), "iBEC.recovery.img3".into(), "recoverymode.img3".into()]);
         }
         v
     }
@@ -710,6 +710,29 @@ impl Board for N72Board {
             std::fs::write(c.file("iBEC.recovery.img3"), &ibec_image)?;
             self.derived.insert("recovery_ibec_member".into(), json!(ibec_member));
             self.derived.insert("recovery_ibec_available".into(), json!(true));
+
+            // Keep the original Recovery cable/iTunes picture from this board's all_flash IMG3 set.
+            // Prefer the known 240px S5L8720 image, but accept a board-local recoverymode variant.
+            let all_flash_names = ipsw.names()?;
+            let exact_picture = "recoverymode@240~iphone.s5l8720x.img3";
+            let picture_member = all_flash_names
+                .iter()
+                .find(|member| member.starts_with(&self.prefix)
+                    && member.rsplit('/').next() == Some(exact_picture))
+                .or_else(|| all_flash_names.iter().find(|member| {
+                    member.starts_with(&self.prefix)
+                        && member.ends_with(".img3")
+                        && member.rsplit('/').next().is_some_and(|name| name.starts_with("recoverymode"))
+                }))
+                .cloned()
+                .ok_or_else(|| crate::unsupported!(
+                    "{}: the IPSW has no board-local recoverymode IMG3 in {}", e.id, self.prefix
+                ))?;
+            let picture_image = ipsw.read(&picture_member)?;
+            img3::tags(&picture_image)?;
+            std::fs::write(c.file("recoverymode.img3"), &picture_image)?;
+            self.derived.insert("recoverymode_member".into(), json!(picture_member));
+            self.derived.insert("recoverymode_available".into(), json!(true));
         }
         Ok(())
     }
@@ -819,6 +842,7 @@ impl Board for N72Board {
                 "ibec": if self.major >= 3 { optional_file_record(c, "iBEC.bin")? } else { Value::Null },
                 "recovery_ibss": if self.major >= 3 { optional_file_record(c, "iBSS.recovery.img3")? } else { Value::Null },
                 "recovery_ibec": if self.major >= 3 { optional_file_record(c, "iBEC.recovery.img3")? } else { Value::Null },
+                "recoverymode": if self.major >= 3 { optional_file_record(c, "recoverymode.img3")? } else { Value::Null },
                 "gid_blobs": file_record(c, "gid-blobs.bin")?,
             },
             "derived": Value::Object(self.derived.clone()),

@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(le32(&nor, 0x30), crc(&nor[..0x30]));
         assert_eq!(&nor[0x4000 + 0x18..0x4000 + 0x18 + 9], b"#doMMB528");
         let text = String::from_utf8_lossy(&nor[NVRAM + 0x30..NVRAM + 0x830]).into_owned();
-        assert!(text.starts_with("debug-uarts=1\0btaddr=02:EC:EA:1F:04:1D\0wifiaddr=02:EC:EA:1F:04:1C\0"));
+        assert!(text.starts_with("auto-boot=true\0debug-uarts=1\0btaddr=02:EC:EA:1F:04:1D\0wifiaddr=02:EC:EA:1F:04:1C\0"));
         // an image without an SHSH tag to wrap is refused; reidentify only touches SysCfg and nvram
         let mut bare = images.clone();
         bare.get_mut("illb").unwrap()[IMG3_HEADER + 20..IMG3_HEADER + 24].copy_from_slice(b"XXXX");

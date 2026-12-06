@@ -544,7 +544,7 @@ impl Board for N72Board {
     fn shipped(&self) -> Vec<String> {
         let mut v = vec!["nor.bin".to_string(), "gid-blobs.bin".to_string()];
         if self.major >= 3 {
-            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into()]);
+            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into(), "iBSS.recovery.img3".into()]);
         }
         v
     }
@@ -672,6 +672,25 @@ impl Board for N72Board {
                     );
                 }
             }
+
+            // Keep the original, board-matched IMG3 iBSS from the user's restore IPSW.
+            // iBSS.bin above is the decrypted DATA payload for the normal QEMU boot path;
+            // it is not a signed IMG3 container suitable for the S5L8720 SecureROM upload.
+            let recovery_member = components
+                .get("iBSS")
+                .ok_or_else(|| crate::unsupported!("{}: the IPSW manifest has no iBSS component", e.id))?;
+            let recovery_name = recovery_member.rsplit('/').next().unwrap_or(recovery_member);
+            if !recovery_name.starts_with("iBSS.n72ap.") {
+                return Err(crate::unsupported!(
+                    "{}: refusing Recovery iBSS for unexpected board/component {}",
+                    e.id, recovery_member
+                ));
+            }
+            let recovery_image = ipsw.read(recovery_member)?;
+            img3::tags(&recovery_image)?;
+            std::fs::write(c.file("iBSS.recovery.img3"), &recovery_image)?;
+            self.derived.insert("recovery_ibss_member".into(), json!(recovery_member));
+            self.derived.insert("recovery_ibss_available".into(), json!(true));
         }
         Ok(())
     }
@@ -779,6 +798,7 @@ impl Board for N72Board {
                 "iboot": if self.major >= 3 { file_record(c, "iBoot.bin")? } else { Value::Null },
                 "ibss": if self.major >= 3 { optional_file_record(c, "iBSS.bin")? } else { Value::Null },
                 "ibec": if self.major >= 3 { optional_file_record(c, "iBEC.bin")? } else { Value::Null },
+                "recovery_ibss": if self.major >= 3 { optional_file_record(c, "iBSS.recovery.img3")? } else { Value::Null },
                 "gid_blobs": file_record(c, "gid-blobs.bin")?,
             },
             "derived": Value::Object(self.derived.clone()),

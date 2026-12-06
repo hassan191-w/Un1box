@@ -371,7 +371,7 @@ static int query_device(struct bridge *bridge, uint8_t **reply,
                                        bridge->info.serial, sizeof(bridge->info.serial),
                                        5000);
         }
-        if (rc != 0) {
+        if (rc < 0) {
             if (rc == URW_TCPUSB_DISCONNECTED)
                 close_guest(bridge);
             return rc;

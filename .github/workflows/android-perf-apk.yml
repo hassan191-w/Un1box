@@ -57,6 +57,7 @@ on:
     paths:
       - "Android/native-services/recovery/irecovery_transport.inc"
       - "Android/native-services/recovery/irecovery_jni.c"
+      - "Android/native-services/recovery/recovery_bridge.c"
       - ".github/workflows/android-perf-apk.yml"
   pull_request:
     branches: [main]

@@ -319,7 +319,7 @@ class EngineService : Service() {
                     RecoveryIbsSUpload.enterRecovery(this@EngineService, rpc, File(libraryRoot, "records/$recordId/base"))
                     ""
                 } catch (failure: Throwable) {
-                    "DFU-to-Recovery transition failed: ${failure.message ?: failure.javaClass.simpleName}"
+                    "Direct-iBoot Recovery verification failed: ${failure.message ?: failure.javaClass.simpleName}"
                 }
             }
             if (error.isEmpty()) {

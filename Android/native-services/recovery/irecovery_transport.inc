@@ -25,7 +25,7 @@ static void qdiag(const char *format, ...)
     va_start(args, format);
     vsnprintf(qemu_last_diag, sizeof(qemu_last_diag), format, args);
     va_end(args);
-    qdiag("[irecovery-qemu] %s\\n", qemu_last_diag);
+    fprintf(stderr, "[irecovery-qemu] %s\n", qemu_last_diag);
 }
 
 const char *irecv_qemu_last_error(void)

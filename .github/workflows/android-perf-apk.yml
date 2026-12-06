@@ -303,6 +303,12 @@ jobs:
           workflow_matches_source() {
             local run_id="$1" package_sha package_patches package_workflow
             package_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.head_sha')" || return 1
+            # A package built from this exact repository commit has identical patch and workflow
+            # inputs by construction. Accept it directly; this avoids redundant Contents API
+            # comparisons for a package produced by the same push.
+            if [ "$package_sha" = "$GITHUB_SHA" ]; then
+              return 0
+            fi
             package_patches="$(gh api "repos/$GITHUB_REPOSITORY/contents/ci/engine-patches?ref=$package_sha" --jq '.[] | select(.type == "file" and (.name | endswith(".patch"))) | [.name, .sha] | join(" ")' | sort)" || return 1
             [ "$package_patches" = "$CURRENT_PATCHES" ] || return 1
             package_workflow="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/guest-package.yml?ref=$package_sha" --jq '.content' | base64 --decode | python3 -c 'import hashlib,re,sys; text=sys.stdin.read(); text=re.sub(r"(?m)^[ \t]*retention-days:[ \t]*[0-9]+[ \t]*\r?$", "", text); print(hashlib.sha256(text.encode()).hexdigest())')" || return 1

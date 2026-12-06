@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <errno.h>
+#include <stdio.h>
 
 static int qio(int fd, void *buffer, size_t count, int writing)
 {
@@ -28,24 +29,92 @@ static int qrpc(uint32_t op, const void *payload, uint32_t length,
 {
     const char *path = getenv("IRECV_QEMU_SOCKET");
     struct sockaddr_un address = { .sun_family = AF_UNIX };
-    uint32_t request[2] = {op, length}, response[2];
-    int fd, result = -1;
-    if (!path || strlen(path) >= sizeof(address.sun_path)) return -1;
+    uint32_t request[2] = {op, length}, response[2] = {0, 0};
+    int fd = -1, result = -1, saved_errno = 0;
+    const char *stage = "validate-socket-path";
+
+    if (!path || !path[0]) {
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u failed: IRECV_QEMU_SOCKET is %s\\n",
+                op, path ? "empty" : "unset");
+        return -1001;
+    }
+    fprintf(stderr, "[irecovery-qemu] qrpc op=%u socket=%s\\n", op, path);
+    if (strlen(path) >= sizeof(address.sun_path)) {
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u socket path too long (%zu >= %zu)\\n",
+                op, strlen(path), sizeof(address.sun_path));
+        return -1002;
+    }
     strcpy(address.sun_path, path);
+
+    stage = "socket";
     fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return -1;
+    if (fd < 0) {
+        saved_errno = errno;
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u stage=%s errno=%d (%s)\\n",
+                op, stage, saved_errno, strerror(saved_errno));
+        return -1003;
+    }
+
     struct timeval limit = { .tv_sec = 30 };
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
-    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) ||
-        qio(fd, request, sizeof(request), 1) ||
-        (length && qio(fd, (void *)payload, length, 1)) ||
-        qio(fd, response, sizeof(response), 0))
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+
+    stage = "connect";
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        saved_errno = errno;
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u stage=%s socket=%s errno=%d (%s)\\n",
+                op, stage, path, saved_errno, strerror(saved_errno));
         goto done;
-    if (response[1] > capacity || (response[1] && !reply)) goto done;
-    if (response[1] && qio(fd, reply, response[1], 0)) goto done;
-    if ((int32_t)response[0] > (int64_t)(reply ? response[1] : length)) goto done;
+    }
+    stage = "send-rpc-header";
+    if (qio(fd, request, sizeof(request), 1) != 0) {
+        saved_errno = errno;
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u stage=%s errno=%d (%s)\\n",
+                op, stage, saved_errno, strerror(saved_errno));
+        goto done;
+    }
+    stage = "send-rpc-payload";
+    if (length && qio(fd, (void *)payload, length, 1) != 0) {
+        saved_errno = errno;
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u stage=%s errno=%d (%s)\\n",
+                op, stage, saved_errno, strerror(saved_errno));
+        goto done;
+    }
+    stage = "receive-rpc-header";
+    if (qio(fd, response, sizeof(response), 0) != 0) {
+        saved_errno = errno;
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u stage=%s errno=%d (%s)\\n",
+                op, stage, saved_errno, strerror(saved_errno));
+        goto done;
+    }
+    if (response[1] > capacity || (response[1] && !reply)) {
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u invalid reply length=%u capacity=%u\\n",
+                op, response[1], capacity);
+        result = -1004;
+        goto done;
+    }
+    stage = "receive-rpc-payload";
+    if (response[1] && qio(fd, reply, response[1], 0) != 0) {
+        saved_errno = errno;
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u stage=%s errno=%d (%s)\\n",
+                op, stage, saved_errno, strerror(saved_errno));
+        goto done;
+    }
+    if ((int32_t)response[0] > (int64_t)(reply ? response[1] : length)) {
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u malformed result=%d reply_length=%u\\n",
+                op, (int32_t)response[0], response[1]);
+        result = -1005;
+        goto done;
+    }
+
     result = (int32_t)response[0];
+    if (result < 0) {
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u bridge returned rpc_result=%d reply_length=%u\\n",
+                op, result, response[1]);
+    } else {
+        fprintf(stderr, "[irecovery-qemu] qrpc op=%u success rpc_result=%d reply_length=%u\\n",
+                op, result, response[1]);
+    }
 done:
     close(fd);
     return result;
@@ -96,16 +165,39 @@ static irecv_error_t qopen(irecv_client_t *out, uint64_t ecid)
     irecv_client_t client;
     if (!out) return IRECV_E_INVALID_INPUT;
     *out = NULL;
+
+    fprintf(stderr, "[irecovery-qemu] qopen begin ecid=0x%llx socket=%s\\n",
+            (unsigned long long)ecid,
+            getenv("IRECV_QEMU_SOCKET") ? getenv("IRECV_QEMU_SOCKET") : "(unset)");
     size = qrpc(1, NULL, 0, data, sizeof(data) - 1);
-    if (size < 5 || size >= (int)sizeof(data)) return IRECV_E_NO_DEVICE;
+    if (size < 5 || size >= (int)sizeof(data)) {
+        fprintf(stderr, "[irecovery-qemu] qopen query failed rpc_result=%d (%s)\\n",
+                size, size == -1001 ? "socket path unset" :
+                      size == -1002 ? "socket path too long" :
+                      size == -1003 ? "socket() failed" :
+                      size == -1004 ? "invalid RPC reply length" :
+                      size == -1005 ? "malformed RPC reply" :
+                      size == -1 ? "bridge/transport returned -1; inspect preceding qrpc log" :
+                      "unexpected query response");
+        return IRECV_E_NO_DEVICE;
+    }
     data[size] = 0;
     memcpy(&mode, data, 4);
     client = calloc(1, sizeof(*client));
-    if (!client) return IRECV_E_OUT_OF_MEMORY;
+    if (!client) {
+        fprintf(stderr, "[irecovery-qemu] qopen allocation failed\\n");
+        return IRECV_E_OUT_OF_MEMORY;
+    }
     client->mode = mode;
     irecv_load_device_info_from_iboot_string(client, data + 4);
     client->device_info.pid = (uint16_t)mode;
+    fprintf(stderr, "[irecovery-qemu] qopen device mode=0x%04x pid=0x%04x cpid=0x%04x ecid=0x%llx\\n",
+            mode, client->device_info.pid, client->device_info.cpid,
+            (unsigned long long)client->device_info.ecid);
     if (ecid && ecid != client->device_info.ecid) {
+        fprintf(stderr, "[irecovery-qemu] qopen ECID mismatch requested=0x%llx actual=0x%llx\\n",
+                (unsigned long long)ecid,
+                (unsigned long long)client->device_info.ecid);
         irecv_close(client);
         return IRECV_E_NO_DEVICE;
     }

@@ -43,7 +43,7 @@ name: Android perf APK
 # and re-run.
 #
 # Recovery firmware staging retains the verified N72/7E18 iBSS independently of the imported IPSW.
-# Recovery upload is performed by the pinned upstream irecovery CLI over QEMU's private transport, including its DFU completion sequence.
+# N72 Recovery uses the prepared direct-iBoot path and waits for Recovery USB enumeration; DFU remains on the SecureROM path.
 # Opening a pull request (or pushing to one) starts this workflow too, but it builds nothing until a person
 # confirms it: the `confirm` job holds the run on the `perf-apk` environment, and Approve in the run's review
 # banner lets it go, so a ten-minute engine build does not start on its own while a change is still a draft. A

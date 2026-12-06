@@ -41,6 +41,19 @@ internal object RecoveryIbsSUpload {
             "In-process libirecovery iBEC upload/execute failed. See ${log.absolutePath}.\\n$ibecResult"
         }
         AppLog.i("N72 iBEC upload and go command: $ibecResult")
+
+        // iBEC may briefly disconnect while taking over; reconnect to its Recovery prompt
+        // before sending the board-matched cable/iTunes picture and asking it to display it.
+        val afterIbec = awaitMode("Recovery", 35, logQueries = true)
+        requireDeviceIdentity(afterIbec, "Recovery", "0x1281")
+        val picture = N72RecoveryFirmware.requireRecoveryPicture(preparedBase)
+        val pictureResult = runCatching { nativeSendRecoveryPicture(picture.absolutePath, rpcSocket) }
+            .getOrElse { failure -> "ERROR: native Recovery picture upload threw ${failure.javaClass.simpleName}: ${failure.message}" }
+        runCatching { log.appendText(pictureResult + "\\n") }
+        check(pictureResult.startsWith("OK:")) {
+            "In-process libirecovery Recovery picture upload/display failed. See ${log.absolutePath}.\\n$pictureResult"
+        }
+        AppLog.i("N72 Recovery cable/iTunes picture upload and setpicture: $pictureResult")
     }
 
     private fun awaitMode(mode: String, seconds: Int, logQueries: Boolean = false): String {
@@ -79,4 +92,5 @@ internal object RecoveryIbsSUpload {
     private external fun nativeQuery(): String
     private external fun nativeSendFile(path: String, rpcSocket: String): String
     private external fun nativeSendIbecAndGo(path: String, rpcSocket: String): String
+    private external fun nativeSendRecoveryPicture(path: String, rpcSocket: String): String
 }

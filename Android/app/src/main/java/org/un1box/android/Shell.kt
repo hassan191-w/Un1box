@@ -214,6 +214,12 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
     var dialogOpen by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var command by remember { mutableStateOf("printenv") }
+    var consoleHistory by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(host.recoveryOutput) {
+        if (host.recoveryOutput.isNotBlank() && consoleHistory.lastOrNull() != host.recoveryOutput) {
+            consoleHistory = (consoleHistory + host.recoveryOutput).takeLast(60)
+        }
+    }
     val blue = Color(0xFF1E88E5)
     val deepBlue = Color(0xFF0D47A1)
     val terminal = Color(0xFF101418)
@@ -300,7 +306,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { host.runRecoveryCommand("reboot") },
                                     enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Reboot") }
-                                OutlinedButton(onClick = { host.runRecoveryCommand("poweroff") },
+                                OutlinedButton(onClick = { host.runRecoveryCommand("halt") },
                                     enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Power Off") }
                             }
                             Text("CUSTOM BOOT-ARGS", color = deepBlue, fontWeight = FontWeight.Bold,
@@ -308,7 +314,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { host.runRecoveryCommand("setenv boot-args -v") },
                                     enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Verbose -v") }
-                                OutlinedButton(onClick = { host.runRecoveryCommand("setenv boot-args") },
+                                OutlinedButton(onClick = { host.runRecoveryCommand("setenv boot-args \"\"") },
                                     enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Normal Boot") }
                             }
                             OutlinedButton(onClick = { host.runRecoveryCommand("saveenv") },
@@ -347,8 +353,16 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(terminal).padding(10.dp)) {
                                 Text("RECOVERY CONSOLE", color = Color(0xFF80CBC4),
                                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                Text(host.recoveryOutput.ifBlank { "Waiting for command output…" },
-                                    color = Color(0xFFB9F6CA), style = MaterialTheme.typography.bodySmall)
+                                if (consoleHistory.isEmpty()) {
+                                    Text("Waiting for command output…", color = Color(0xFFB9F6CA),
+                                        style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    consoleHistory.forEach { response ->
+                                        Text(response, color = Color(0xFFB9F6CA),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Spacer(Modifier.height(4.dp))
+                                    }
+                                }
                             }
                         }
                     }

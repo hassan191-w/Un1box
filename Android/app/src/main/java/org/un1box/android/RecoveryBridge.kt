@@ -5,16 +5,15 @@ import android.os.Process
 import android.system.Os
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
+import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
-/** Owns the emulator-only Recovery RPC/TCPUSB bridge for one DFU or Recovery worker. */
+/** Runs the emulator-only Recovery transport inside the app's existing JNI process. */
 internal class RecoveryBridge(private val context: Context) {
     private val runRoot get() = File(context.filesDir, "recovery-run")
     private val logs get() = File(context.filesDir, "service-logs")
-    private var child: java.lang.Process? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var workerResult: Int? = null
     private var previousUsbEndpoint: String? = null
     @Volatile var rpcSocket: String? = null
         private set
@@ -23,109 +22,77 @@ internal class RecoveryBridge(private val context: Context) {
 
     fun start(qemuSocket: String): String? {
         stop()
-        val executable = try {
-            AppNativeExecutable.stage(context, "libusb_recovery_bridge.so", "usb_recovery_bridge")
-        } catch (failure: Throwable) {
-            return "Could not stage Recovery bridge: ${failure.message ?: failure.javaClass.simpleName}"
-        }
-        if (qemuSocket.isBlank())
-            return "The existing usbmuxd QEMU socket is unavailable."
-
+        if (qemuSocket.isBlank()) return "The existing usbmuxd QEMU socket is unavailable."
         val directory = File(runRoot, Process.myPid().toString())
         val rpc = File(directory, "irecovery.sock")
         val log = File(logs, "recovery-${Process.myPid()}.log")
+        val port = try { ServerSocket(0).use { it.localPort } } catch (failure: Throwable) {
+            return "Could not reserve the local Recovery TCPUSB port: ${failure.message}"
+        }
         try {
             for (dir in listOf(runRoot, directory, logs)) {
                 dir.mkdirs()
-                Os.chmod(dir.absolutePath, 0x1c0) // 0700
+                Os.chmod(dir.absolutePath, 0x1c0)
             }
             rpc.delete()
             log.delete()
-            val builder = ProcessBuilder(
-                executable.absolutePath,
-                "--socket", rpc.absolutePath,
-                "--port", "0",
-                "--usbmuxd", qemuSocket
-            ).redirectErrorStream(true)
-            builder.environment().apply {
-                put("LT_PARENT_DEATH_SIGNAL", "1")
-                put("LT_PARENT_PID", Process.myPid().toString())
-            }
-            val process = builder.start()
-            child = process
-            val reader = process.inputStream.bufferedReader(Charsets.UTF_8)
-            val ready = AtomicReference<String?>(null)
-            val readySignal = CountDownLatch(1)
-            Thread({
-                try {
-                    reader.useLines { lines ->
-                        lines.forEach { line ->
-                            appendLog(log, line)
-                            if (line.startsWith("READY "))
-                                ready.compareAndSet(null, line).also { readySignal.countDown() }
-                        }
+            workerResult = null
+            val thread = Thread({
+                val result = runCatching { nativeRun(rpc.absolutePath, qemuSocket, port) }
+                    .getOrElse { failure ->
+                        appendLog(log, "JNI Recovery bridge failed: ${failure.message ?: failure.javaClass.simpleName}")
+                        -1
                     }
-                } catch (_: IOException) {
-                } finally {
-                    readySignal.countDown()
-                }
-            }, "recovery-bridge-log").apply {
-                isDaemon = true
-                start()
-            }
-            val signalled = readySignal.await(5, TimeUnit.SECONDS)
-            val readyLine = ready.get()
-            if (!signalled || readyLine == null || !process.isAlive) {
-                stop()
-                return "Recovery bridge failed to become ready. See service-logs/recovery-${Process.myPid()}.log."
-            }
-            val endpoint = Regex("""tcp=127\.0\.0\.1:(\d+)""")
-                .find(readyLine)?.groupValues?.getOrNull(1)?.let { "127.0.0.1:$it" }
-            val rpcReported = Regex("""rpc=([^ ]+)""").find(readyLine)?.groupValues?.getOrNull(1)
-            if (endpoint == null || rpcReported != rpc.absolutePath) {
-                stop()
-                return "Recovery bridge reported an invalid listener configuration."
-            }
+                workerResult = result
+            }, "recovery-bridge-jni")
+            worker = thread
+            thread.isDaemon = true
+            thread.start()
 
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline && thread.isAlive && !rpc.exists()) Thread.sleep(25)
+            if (!rpc.exists() || !thread.isAlive) {
+                val result = workerResult
+                stop()
+                return "In-process Recovery bridge did not create its RPC socket (result ${result ?: "still starting"}). See service-logs/recovery-${Process.myPid()}.log."
+            }
             previousUsbEndpoint = qemuSocket
             rpcSocket = rpc.absolutePath
-            tcpEndpoint = endpoint
+            tcpEndpoint = "127.0.0.1:$port"
             Os.setenv("IRECV_QEMU_SOCKET", rpc.absolutePath, true)
-            Os.setenv("IT_USB_TCP", endpoint, true)
-
+            Os.setenv("IT_USB_TCP", "127.0.0.1:$port", true)
             return null
         } catch (failure: Throwable) {
             stop()
-            return "Could not start Recovery transport: ${failure.message ?: failure.javaClass.simpleName}"
+            return "Could not start in-process Recovery transport: ${failure.message ?: failure.javaClass.simpleName}"
         }
     }
 
     private fun appendLog(file: File, line: String) {
         runCatching {
-            FileOutputStream(file, true).bufferedWriter(Charsets.UTF_8).use {
-                it.appendLine(line)
-            }
-            Os.chmod(file.absolutePath, 0x180) // 0600
+            FileOutputStream(file, true).bufferedWriter(Charsets.UTF_8).use { it.appendLine(line) }
+            Os.chmod(file.absolutePath, 0x180)
         }
     }
 
     fun stop() {
-        if (child == null && previousUsbEndpoint == null && rpcSocket == null && tcpEndpoint == null)
-            return
         rpcSocket = null
         tcpEndpoint = null
         runCatching { Os.unsetenv("IRECV_QEMU_SOCKET") }
-        previousUsbEndpoint?.let { endpoint ->
-            runCatching { Os.setenv("IT_USB_TCP", endpoint, true) }
-        }
+        previousUsbEndpoint?.let { endpoint -> runCatching { Os.setenv("IT_USB_TCP", endpoint, true) } }
         previousUsbEndpoint = null
-        child?.let { process ->
-            runCatching {
-                process.destroy()
-                if (!process.waitFor(2, TimeUnit.SECONDS))
-                    process.destroyForcibly()
-            }
+        val thread = worker
+        if (thread != null) {
+            runCatching { nativeStop() }
+            runCatching { thread.join(1500) }
+            worker = null
         }
-        child = null
+    }
+
+    private external fun nativeRun(rpcPath: String, handoffPath: String, port: Int): Int
+    private external fun nativeStop()
+
+    companion object {
+        init { System.loadLibrary("un1box_jni") }
     }
 }

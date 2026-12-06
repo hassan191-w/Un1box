@@ -601,18 +601,23 @@ jobs:
           if [ -f ci/mobile-services-built/arm64-v8a/liblt_appservice.so ] && \
              [ -f ci/mobile-services-built/arm64-v8a/libusbmuxd_qemu.so ] && \
              [ -f ci/mobile-services-built/arm64-v8a/libusb_recovery_bridge.so ] && \
-             [ -f ci/mobile-services-built/arm64-v8a/libirecovery_qemu.so ]; then
+             [ -f ci/mobile-services-built/arm64-v8a/libirecovery_qemu.so ] && \
+             [ -f ci/mobile-services-built/arm64-v8a/libirecovery_jni.so ]; then
             echo "restored from the cache"
           else
             python3 Android/packaging/build-mobile-android.py ci/mobile-services-built \
               --ndk "$ANDROID_NDK_ROOT" --jobs "$LT_JOBS"
           fi
-          for name in liblt_appservice.so libusbmuxd_qemu.so libusb_recovery_bridge.so libirecovery_qemu.so; do
+          for name in liblt_appservice.so libusbmuxd_qemu.so libusb_recovery_bridge.so libirecovery_qemu.so libirecovery_jni.so; do
             file="ci/mobile-services-built/arm64-v8a/$name"
             [ -f "$file" ] || { echo "::error::the services build left no $name"; exit 1; }
           done
           if ! strings ci/mobile-services-built/arm64-v8a/libirecovery_qemu.so | grep -q 'IRECV_QEMU_SOCKET'; then
             echo "::error::the libirecovery helper is missing its private RPC transport"
+            exit 1
+          fi
+          if ! strings ci/mobile-services-built/arm64-v8a/libirecovery_jni.so | grep -q 'IRECV_QEMU_SOCKET'; then
+            echo "::error::the in-process libirecovery JNI library is missing its private RPC transport"
             exit 1
           fi
           if strings ci/mobile-services-built/arm64-v8a/liblt_appservice.so | grep -q 'push|pull'; then

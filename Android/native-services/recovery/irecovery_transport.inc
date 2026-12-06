@@ -9,6 +9,9 @@
 #include <stdatomic.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 static int qio(int fd, void *buffer, size_t count, int writing)
 {
@@ -16,7 +19,8 @@ static int qio(int fd, void *buffer, size_t count, int writing)
     while (count) {
         ssize_t n = writing ? send(fd, p, count, MSG_NOSIGNAL) : recv(fd, p, count, 0);
         if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return -1;
+        if (n == 0) { errno = ECONNRESET; return -1; }
+        if (n < 0) return -1;
         p += n;
         count -= (size_t)n;
     }

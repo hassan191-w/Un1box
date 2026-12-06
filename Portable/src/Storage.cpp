@@ -1749,13 +1749,10 @@ static bool prepare_n72_recovery_nor(std::string &nor) {
 
     static constexpr char from[] = "auto-boot=true";
     static constexpr char to[] = "auto-boot=false";
-    auto first = nor.begin() + common_begin;
-    auto last = nor.begin() + common_end;
-    auto found = std::search(first, last, std::begin(from), std::end(from) - 1);
-    if (found == last || nor[common_end - 1] != '\0')
+    const size_t offset = nor.find(from, common_begin);
+    if (offset == std::string::npos || offset + sizeof(from) - 1 > common_end ||
+        nor[common_end - 1] != '\0')
         return false;
-
-    const size_t offset = size_t(found - nor.begin());
     // The common partition has fixed size; move its NUL-terminated entries one byte
     // to the right to accommodate "false", preserving all following entries.
     std::memmove(nor.data() + offset + sizeof(to) - 1,

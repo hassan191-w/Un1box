@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "libirecovery.h"
 
@@ -28,7 +29,8 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeQuery(JNIEnv *env, jclass clazz
     (void)clazz;
     error = irecv_open_with_ecid(&client, 0);
     if (error != IRECV_E_SUCCESS || !client) {
-        snprintf(output, sizeof(output), "ERROR: irecv_open_with_ecid=%d", error);
+        snprintf(output, sizeof(output), "ERROR: irecv_open_with_ecid=%d (%s)",
+                 error, irecv_strerror(error));
         return (*env)->NewStringUTF(env, output);
     }
     info = irecv_get_device_info(client);
@@ -44,5 +46,79 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeQuery(JNIEnv *env, jclass clazz
              (device && device->product_type) ? device->product_type : "unknown",
              mode_name(mode));
     irecv_close(client);
+    return (*env)->NewStringUTF(env, output);
+}
+
+/*
+ * Upload iBSS in the same process and through the same patched transport as
+ * nativeQuery(). This avoids relying on ProcessBuilder environment propagation
+ * or a second process opening the private RPC socket.
+ */
+JNIEXPORT jstring JNICALL
+Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass clazz,
+                                                           jstring file_path,
+                                                           jstring rpc_socket)
+{
+    irecv_client_t client = NULL;
+    irecv_error_t error;
+    int mode = 0;
+    const struct irecv_device_info *info;
+    const char *path = NULL;
+    const char *socket_path = NULL;
+    char output[512];
+    (void)clazz;
+
+    if (!file_path || !rpc_socket)
+        return (*env)->NewStringUTF(env, "ERROR: missing iBSS path or Recovery RPC socket");
+
+    path = (*env)->GetStringUTFChars(env, file_path, NULL);
+    socket_path = (*env)->GetStringUTFChars(env, rpc_socket, NULL);
+    if (!path || !socket_path) {
+        if (path) (*env)->ReleaseStringUTFChars(env, file_path, path);
+        if (socket_path) (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
+        return (*env)->NewStringUTF(env, "ERROR: could not read native upload arguments");
+    }
+
+    if (setenv("IRECV_QEMU_SOCKET", socket_path, 1) != 0) {
+        snprintf(output, sizeof(output), "ERROR: setenv IRECV_QEMU_SOCKET failed (%d)", errno);
+        goto done;
+    }
+
+    error = irecv_open_with_ecid(&client, 0);
+    if (error != IRECV_E_SUCCESS || !client) {
+        snprintf(output, sizeof(output), "ERROR: opening DFU transport failed: %d (%s)",
+                 error, irecv_strerror(error));
+        goto done;
+    }
+
+    info = irecv_get_device_info(client);
+    error = irecv_get_mode(client, &mode);
+    if (error != IRECV_E_SUCCESS || !info) {
+        snprintf(output, sizeof(output), "ERROR: reading DFU identity failed: %d (%s)",
+                 error, irecv_strerror(error));
+        goto close_client;
+    }
+    if (mode != IRECV_K_DFU_MODE || info->cpid != 0x8720) {
+        snprintf(output, sizeof(output),
+                 "ERROR: refusing iBSS upload to unexpected device (CPID 0x%04x, PID 0x%04x, mode %s)",
+                 info->cpid, info->pid, mode_name(mode));
+        goto close_client;
+    }
+
+    error = irecv_send_file(client, path, IRECV_SEND_OPT_DFU_NOTIFY_FINISH);
+    if (error != IRECV_E_SUCCESS) {
+        snprintf(output, sizeof(output), "ERROR: irecv_send_file failed: %d (%s)",
+                 error, irecv_strerror(error));
+        goto close_client;
+    }
+    snprintf(output, sizeof(output),
+             "OK: iBSS upload completed with DFU_NOTIFY_FINISH (CPID 0x%04x, PID 0x%04x).",
+             info->cpid, info->pid);
+
+close_client:
+    irecv_close(client);
+done:
+    (*env)->ReleaseStringUTFChars(env, file_path, path);
+    (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
     return (*env)->NewStringUTF(env, output);
 }

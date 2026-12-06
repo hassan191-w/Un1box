@@ -233,24 +233,33 @@ class EngineService : Service() {
             }
             val libraryRoot = File(filesDir, "library").absolutePath
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
-            if (bootMode == "recovery" &&
-                (row?.getOrNull(2) != "n72ap" || row?.getOrNull(3) !in setOf("7E18", "8C148"))) {
+            val board = row?.getOrNull(2)
+            val build = row?.getOrNull(3)
+            val n72Recovery = board == "n72ap" && build in setOf("7E18", "8C148")
+            val k48Recovery = board == "k48ap" && build == "9B206"
+            if (bootMode == "recovery" && !n72Recovery && !k48Recovery) {
                 return Bundle().apply {
                     putString("state", "failed")
-                    putString("error", "Automatic Recovery supports only the iPod touch 2G builds 7E18 and 8C148.")
+                    putString("error", "Recovery supports N72 (7E18/8C148) and iPad 1 K48 (9B206) only.")
                 }
             }
-            if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
-                return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
+            if (bootMode == "dfu" && board != "n72ap") {
+                return Bundle().apply {
+                    putString("state", "failed")
+                    putString("error", "DFU currently requires the N72 SecureROM route; K48 and kboot devices are not enabled.")
+                }
             }
-            // Direct-iBoot Recovery needs the prepared full NOR and decrypted iBoot;
-            // the Android worker no longer requires separate iBSS/iBEC upload assets.
+            // Both supported Recovery paths need a prepared NOR and decrypted iBoot.
+            // K48 additionally consumes the recipe's GID blob bundle.
             if (bootMode == "recovery") {
                 val preparedBase = File(libraryRoot, "records/$recordId/base")
-                if (!File(preparedBase, "nor.bin").isFile || !File(preparedBase, "iBoot.bin").isFile) {
+                val required = if (k48Recovery) listOf("nor.bin", "iBoot.bin", "gid-blobs.bin")
+                    else listOf("nor.bin", "iBoot.bin")
+                val missing = required.filterNot { File(preparedBase, it).isFile }
+                if (missing.isNotEmpty()) {
                     return Bundle().apply {
                         putString("state", "failed")
-                        putString("error", "Recovery was not started: the prepared N72 NOR or iBoot.bin is missing. Normal iOS data was not changed.")
+                        putString("error", "Recovery was not started: prepared firmware is missing ${missing.joinToString()}. Normal iOS data was not changed.")
                     }
                 }
             }
@@ -316,10 +325,15 @@ class EngineService : Service() {
                 error = try {
                     val rpc = recovery.rpcSocket
                         ?: throw IllegalStateException("The private Recovery RPC socket was not retained.")
-                    RecoveryIbsSUpload.enterRecovery(this@EngineService, rpc, File(libraryRoot, "records/$recordId/base"))
+                    val expectedCpid = if (k48Recovery) "0x8930" else "0x8720"
+                    val expectedProduct = if (k48Recovery) "iPad1,1" else "iPod2,1"
+                    RecoveryIbsSUpload.enterRecovery(
+                        this@EngineService, rpc, File(libraryRoot, "records/$recordId/base"),
+                        expectedCpid = expectedCpid, expectedProduct = expectedProduct
+                    )
                     ""
                 } catch (failure: Throwable) {
-                    "Direct-iBoot Recovery verification failed: ${failure.message ?: failure.javaClass.simpleName}"
+                    "iBoot Recovery verification failed: ${failure.message ?: failure.javaClass.simpleName}"
                 }
             }
             if (error.isEmpty()) {

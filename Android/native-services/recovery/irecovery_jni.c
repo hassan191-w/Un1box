@@ -361,14 +361,21 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendRecoveryPicture(JNIEnv *env
         goto close_picture;
     }
 
-    error = irecv_send_command(client, "setpicture 1");
+    error = irecv_send_command(client, "setpicture 0");
     if (error != IRECV_E_SUCCESS) {
-        snprintf(output, sizeof(output), "ERROR: picture uploaded but iBoot 'setpicture 1' failed: %d (%s)",
+        snprintf(output, sizeof(output), "ERROR: plaintext Recovery picture uploaded but iBoot 'setpicture 0' failed: %d (%s)",
+                 error, irecv_strerror(error));
+        goto close_picture;
+    }
+
+    error = irecv_send_command(client, "bgcolor 0 0 0");
+    if (error != IRECV_E_SUCCESS) {
+        snprintf(output, sizeof(output), "ERROR: iBoot accepted 'setpicture 0' but 'bgcolor 0 0 0' failed: %d (%s)",
                  error, irecv_strerror(error));
         goto close_picture;
     }
     snprintf(output, sizeof(output),
-             "OK: Recovery picture IMG3 uploaded and 'setpicture 1' accepted (CPID 0x%04x, PID 0x%04x, PRODUCT iPod2,1).",
+             "OK: unencrypted Recovery picture IMG3 uploaded; 'setpicture 0' and 'bgcolor 0 0 0' accepted (CPID 0x%04x, PID 0x%04x, PRODUCT iPod2,1).",
              info->cpid, info->pid);
 
 close_picture:

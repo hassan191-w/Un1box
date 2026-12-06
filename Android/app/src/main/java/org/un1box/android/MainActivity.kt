@@ -42,6 +42,16 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     private var engine by mutableStateOf<IEngine?>(null)
     private var statusState by mutableStateOf("stopped")
+    private var recoveryInfoState by mutableStateOf("")
+    private var recoveryOutputState by mutableStateOf("")
+    override val recoveryInfo: String get() = recoveryInfoState
+    override val recoveryOutput: String get() = recoveryOutputState
+    override var recoveryToolsBusy by mutableStateOf(false)
+        private set
+    override val recoveryToolsAvailable: Boolean get() =
+        recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery")
+    override val recoveryToolsInRecovery: Boolean get() = recoveryInfoState.contains("MODE: Recovery")
+    private val recoveryQueryBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     // Each change of the guest's state, and each error and notice the user sees, goes into the app log (docs/LOGS.md).
     override var status: String
         get() = statusState
@@ -155,6 +165,30 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         }, "export-logs").start()
     }
     private val localIpa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) store.installLocal(uri) }
+    private val recoveryFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = DocumentFile.fromSingleUri(this, uri)?.name ?: "custom.bin"
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (extension !in setOf("img3", "bin")) {
+                recoveryOutputState = "Choose an .img3 or .bin file."
+            } else {
+                recoveryToolsBusy = true
+                Thread({
+                    val destination = File(cacheDir, "recovery-tools/${System.currentTimeMillis()}.$extension")
+                    val result = runCatching {
+                        destination.parentFile?.mkdirs()
+                        (contentResolver.openInputStream(uri) ?: error("The selected file could not be opened")).use { input ->
+                            destination.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        val worker = engine ?: error("The engine service is not connected.")
+                        worker.recoverySendFile(destination.absolutePath)
+                    }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+                    destination.delete()
+                    handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+                }, "recovery-custom-file").start()
+            }
+        }
+    }
     // board-build -> (product type, iOS version), from the bundled firmware catalog.
     @Volatile private var firmwareTargets: Map<String, StoreTarget> = emptyMap()
     private var catalogVersion by mutableIntStateOf(0)
@@ -533,7 +567,52 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 overlay = null; devicesOpen = false; licensesOpen = false; preparationOpen = false
                 startGuest()
             }
-            override fun stop() = stopGuest()
+            override fun refreshRecoveryTools() {
+        val worker = engine ?: return
+        if (!recoveryQueryBusy.compareAndSet(false, true)) return
+        Thread({
+            val result = runCatching { worker.recoveryQuery() }
+                .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+            handler.post {
+                recoveryInfoState = result
+                recoveryQueryBusy.set(false)
+                if (result.startsWith("ERROR:") && recoveryOutputState.isEmpty()) recoveryOutputState = result
+            }
+        }, "recovery-device-query").start()
+    }
+    override fun exitRecovery() {
+        val worker = engine ?: return
+        if (recoveryToolsBusy) return
+        recoveryToolsBusy = true
+        Thread({
+            val result = runCatching {
+                val first = worker.recoveryCommand("setenv auto-boot true")
+                check(first.startsWith("OK:")) { first }
+                val second = worker.recoveryCommand("saveenv")
+                check(second.startsWith("OK:")) { second }
+                val third = worker.recoveryCommand("reboot")
+                check(third.startsWith("OK:")) { third }
+                third
+            }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+            handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+        }, "recovery-exit").start()
+    }
+    override fun rebootRecovery() = runRecoveryCommand("reboot")
+    override fun runRecoveryCommand(command: String) {
+        val worker = engine ?: return
+        if (recoveryToolsBusy) return
+        recoveryToolsBusy = true
+        Thread({
+            val result = runCatching { worker.recoveryCommand(command) }
+                .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+            handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+        }, "recovery-console").start()
+    }
+    override fun pickRecoveryFile() {
+        if (recoveryToolsBusy) return
+        recoveryFilePicker.launch(arrayOf("*/*"))
+    }
+    override fun stop() = stopGuest()
             override fun scaling(method: ScreenScaling, multiple: Int) { settings.scaling = method; settings.integerScale = multiple; applySettings() }
             override fun fullscreen(on: Boolean) = navigate(if (on) Screen.FULLSCREEN else Screen.HOME)
         }, File(filesDir, "bench"))

@@ -596,6 +596,7 @@ int urw_recovery_bridge_run(const char *rpc_path, const char *handoff_path, uint
     strcpy(bridge.handoff_path, handoff_path);
     running = 1;
 
+#ifndef UN1BOX_RECOVERY_IN_PROCESS
     const char *parent_signal = getenv("LT_PARENT_DEATH_SIGNAL");
     if (parent_signal && !strcmp(parent_signal, "1")) {
         pid_t parent = getppid();
@@ -606,6 +607,7 @@ int urw_recovery_bridge_run(const char *rpc_path, const char *handoff_path, uint
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, stop_signal);
     signal(SIGINT, stop_signal);
+#endif
     pthread_mutex_init(&bridge.lock, NULL);
 
     bridge.tcp_listener = make_tcp_listener(requested_port, &bridge.tcp_port);

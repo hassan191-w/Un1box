@@ -13,23 +13,30 @@ internal object N72RecoveryFirmware {
 
     fun imageFile(preparedBase: File): File = File(preparedBase, IMAGE_NAME)
 
-    fun requireAvailable(preparedBase: File): File {
-        val file = imageFile(preparedBase)
+    fun requireIbecAvailable(preparedBase: File): File = requireImg3(preparedBase, "iBEC.recovery.img3", "iBEC")
+
+    private fun requireImg3(preparedBase: File, name: String, stage: String): File {
+        val file = File(preparedBase, name)
         check(file.isFile && file.length() in 20L..MAX_IMAGE_SIZE) {
-            "The prepared N72/7E18 signed Recovery iBSS is missing. Prepare the device again from iPod2,1_3.1.3_7E18_Restore.ipsw."
+            "The prepared N72/7E18 signed Recovery $stage is missing. Re-prepare the device from iPod2,1_3.1.3_7E18_Restore.ipsw."
         }
         val header = ByteArray(4)
         FileInputStream(file).use { input ->
-            check(input.read(header) == 4) { "The prepared N72 Recovery iBSS is truncated." }
+            check(input.read(header) == 4) { "The prepared N72 Recovery $stage is truncated." }
         }
         val standard = header.contentEquals(byteArrayOf(0x49, 0x6d, 0x67, 0x33))
         val littleEndian = header.contentEquals(byteArrayOf(0x33, 0x67, 0x6d, 0x49))
         check(standard || littleEndian) {
-            "The prepared Recovery iBSS is not an IMG3 container; refusing to upload a decrypted raw payload."
+            "The prepared Recovery $stage is not an IMG3 container; refusing to upload a decrypted raw payload."
         }
-        AppLog.i("[recovery-firmware] Using FirmwareKit-retained N72/7E18 IMG3: ${file.absolutePath}, bytes=${file.length()}")
+        AppLog.i("[recovery-firmware] Using FirmwareKit-retained N72/7E18 IMG3 $stage: ${file.absolutePath}, bytes=${file.length()}")
         val first = header.joinToString(" ") { "%02X".format(it) }
-        AppLog.i("[recovery-firmware] prepared recovery iBSS IMG3 header: $first")
+        AppLog.i("[recovery-firmware] prepared Recovery $stage IMG3 header: $first")
         return file
+    }
+
+    fun requireAvailable(preparedBase: File): File {
+        val file = imageFile(preparedBase)
+        return requireImg3(preparedBase, IMAGE_NAME, "iBSS")
     }
 }

@@ -183,6 +183,7 @@ fn base(id: &(impl Identity + ?Sized)) -> Result<Vec<u8>> {
     write_syscfg(&mut nor, id)?;
     let upper = |k: &str| id.field(k).unwrap_or("").to_uppercase();
     let bank = nvram_bank(&[
+        ("auto-boot".into(), "true".into()),
         ("debug-uarts".into(), "1".into()),
         ("btaddr".into(), upper("bt-mac")),
         ("wifiaddr".into(), upper("wifi-mac")),

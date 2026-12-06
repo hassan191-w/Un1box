@@ -52,6 +52,12 @@ name: Android perf APK
 # "Required reviewers" ticks the gate; without one GitHub uses the environment ungated and runs start at once.
 
 on:
+  push:
+    branches: [fix/inprocess-irecovery-upload]
+    paths:
+      - "Android/native-services/recovery/irecovery_transport.inc"
+      - "Android/native-services/recovery/irecovery_jni.c"
+      - ".github/workflows/android-perf-apk.yml"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]

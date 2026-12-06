@@ -7,7 +7,7 @@ name: Build iOS guest packages
 
 on:
   push:
-    branches: [ios-file-manager-redesign]
+    branches: [ios-file-manager-redesign, fix/inprocess-irecovery-upload]
     paths:
       - .github/workflows/guest-package.yml
   pull_request:

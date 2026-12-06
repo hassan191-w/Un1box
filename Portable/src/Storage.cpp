@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <fcntl.h>
 #include <fstream>
 #ifdef __linux__

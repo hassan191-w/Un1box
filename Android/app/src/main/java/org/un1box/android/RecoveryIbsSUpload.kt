@@ -2,6 +2,7 @@ package org.un1box.android
 
 import android.content.Context
 import java.util.concurrent.TimeUnit
+import java.io.File
 
 /** Uses the pinned libirecovery implementation through JNI; no helper process or physical USB fallback. */
 internal object RecoveryIbsSUpload {
@@ -18,12 +19,30 @@ internal object RecoveryIbsSUpload {
         val before = awaitMode("DFU", 30)
         requireDeviceIdentity(before, "DFU", "0x1227")
 
-        val uploadResult = runCatching { nativeUpload(ibss.absolutePath) }
-            .getOrElse { failure ->
-                throw IllegalStateException("The in-process iBSS uploader failed: ${failure.message}", failure)
-            }
+        // Follow the proven qemu-ios host path: the upstream irecovery CLI
+        // uses IRECV_SEND_OPT_DFU_NOTIFY_FINISH for -f, including DFU completion.
+        // The former JNI shortcut passed IRECV_SEND_OPT_NONE instead.
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libirecovery_qemu.so")
+        check(binary.isFile && binary.canExecute()) {
+            "The bundled irecovery executable is missing or not executable: ${binary.absolutePath}"
+        }
+        val log = File(context.filesDir, "service-logs/recovery-irecovery-${android.os.Process.myPid()}.log")
+        log.parentFile?.mkdirs()
+        val process = ProcessBuilder(binary.absolutePath, "-v", "-f", ibss.absolutePath).apply {
+            redirectErrorStream(true)
+            redirectOutput(log)
+            environment()["IRECV_QEMU_SOCKET"] = rpcSocket
+        }.start()
+        val finished = process.waitFor(UPLOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroy()
+            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+            throw IllegalStateException("Upstream irecovery timed out during iBSS upload. See ${log.absolutePath}")
+        }
+        val uploadResult = process.exitValue()
         check(uploadResult == 0) {
-            "The verified 7E18 iBSS upload failed (libirecovery error $uploadResult)."
+            val detail = runCatching { log.readText().takeLast(6000) }.getOrDefault("No irecovery log was produced.")
+            "Upstream irecovery -f failed with exit code $uploadResult. See ${log.absolutePath}.\n$detail"
         }
 
         val after = awaitMode("Recovery", 35)

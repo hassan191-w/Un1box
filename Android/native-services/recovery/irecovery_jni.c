@@ -46,28 +46,3 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeQuery(JNIEnv *env, jclass clazz
     irecv_close(client);
     return (*env)->NewStringUTF(env, output);
 }
-
-JNIEXPORT jint JNICALL
-Java_org_un1box_android_RecoveryIbsSUpload_nativeUpload(JNIEnv *env, jclass clazz,
-                                                         jstring path)
-{
-    irecv_client_t client = NULL;
-    irecv_error_t error;
-    const char *filename;
-    int mode = 0;
-    (void)clazz;
-    if (!path) return IRECV_E_INVALID_INPUT;
-    filename = (*env)->GetStringUTFChars(env, path, NULL);
-    if (!filename) return IRECV_E_OUT_OF_MEMORY;
-    error = irecv_open_with_ecid(&client, 0);
-    if (error == IRECV_E_SUCCESS && client) {
-        error = irecv_get_mode(client, &mode);
-        if (error == IRECV_E_SUCCESS && mode != IRECV_K_DFU_MODE)
-            error = IRECV_E_UNSUPPORTED;
-        if (error == IRECV_E_SUCCESS)
-            error = irecv_send_file(client, filename, IRECV_SEND_OPT_NONE);
-        irecv_close(client);
-    }
-    (*env)->ReleaseStringUTFChars(env, path, filename);
-    return (jint)error;
-}

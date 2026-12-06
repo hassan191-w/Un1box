@@ -238,9 +238,14 @@ class EngineService : Service() {
             val n72Recovery = board == "n72ap" && build in setOf("7E18", "8C148")
             val k48Recovery = board == "k48ap" && build == "9B206"
             if (bootMode == "recovery" && !n72Recovery && !k48Recovery) {
+                val reason = if (board == "n18ap" || board == "n81ap") {
+                    "This firmware uses the kboot direct-kernel route. The current qemu-ios machine does not start its BootROM/iBoot USB Recovery chain, so iBSS/iBEC files in the IPSW cannot be used as a Recovery handoff yet."
+                } else {
+                    "Recovery currently supports N72 (7E18/8C148) and iPad 1 K48 (9B206) only."
+                }
                 return Bundle().apply {
                     putString("state", "failed")
-                    putString("error", "Recovery supports N72 (7E18/8C148) and iPad 1 K48 (9B206) only.")
+                    putString("error", reason)
                 }
             }
             if (bootMode == "dfu" && board != "n72ap") {

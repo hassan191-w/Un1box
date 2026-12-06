@@ -100,7 +100,47 @@ internal object N72RecoveryFirmware {
         check(sha1(file) == EXPECTED_SHA1) {
             "The retained N72 Recovery iBSS failed its SHA-1 check; retry Recovery to download it again."
         }
+        logImg3Structure(file)
         return file
+    }
+
+    /**
+     * Record IMG3 structure without changing the Apple-supplied bytes. KBAG presence is a useful
+     * encryption diagnostic, but is not by itself proof that SecureROM rejected the image.
+     */
+    private fun logImg3Structure(file: File) {
+        try {
+            val bytes = file.readBytes()
+            if (bytes.size < 0x14 || !bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x33, 0x67, 0x6d, 0x49))) {
+                AppLog.w("[recovery-firmware] Verified N72 image does not have an IMG3 header.")
+                return
+            }
+            fun u32(offset: Int): Long =
+                (bytes[offset].toLong() and 0xff) or
+                    ((bytes[offset + 1].toLong() and 0xff) shl 8) or
+                    ((bytes[offset + 2].toLong() and 0xff) shl 16) or
+                    ((bytes[offset + 3].toLong() and 0xff) shl 24)
+            val declared = u32(4).coerceAtMost(bytes.size.toLong()).toInt()
+            val tags = mutableListOf<String>()
+            var dataLength = -1L
+            var hasKbag = false
+            var offset = 0x14
+            while (offset + 12 <= declared) {
+                val tag = String(bytes, offset, 4, Charsets.US_ASCII).reversed()
+                val total = u32(offset + 4)
+                val length = u32(offset + 8)
+                if (total < 12 || total > (declared - offset).toLong() || length > total - 12) break
+                tags += tag
+                if (tag == "KBAG") hasKbag = true
+                if (tag == "DATA") dataLength = length
+                offset += total.toInt()
+            }
+            AppLog.i("[recovery-firmware] IMG3 bytes=${bytes.size}, tags=${tags.joinToString(",")}, " +
+                "KBAG=${if (hasKbag) "present" else "absent"}, DATA=${dataLength} bytes. " +
+                "This retained Recovery image is stored byte-for-byte from Apple's download; FirmwareKit decrypt/patch is not applied.")
+        } catch (failure: Throwable) {
+            AppLog.w("[recovery-firmware] Could not inspect IMG3 tags: ${failure.message}")
+        }
     }
 
     private fun sha1(file: File): String {

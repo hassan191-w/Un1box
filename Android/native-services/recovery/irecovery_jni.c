@@ -386,3 +386,199 @@ done_picture:
     if (socket_path) (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
     return (*env)->NewStringUTF(env, output);
 }
+
+
+/* Open the app's private Recovery RPC transport for the small in-app tool panel. */
+static int open_tool_client(const char *socket_path, irecv_client_t *client,
+                            const struct irecv_device_info **info, irecv_device_t *device,
+                            int *mode, char *output, size_t output_size)
+{
+    irecv_error_t error = IRECV_E_UNKNOWN_ERROR;
+    struct timespec pause_time;
+    int attempt;
+
+    *client = NULL;
+    *info = NULL;
+    *device = NULL;
+    *mode = 0;
+    irecv_qemu_clear_error();
+    if (setenv("IRECV_QEMU_SOCKET", socket_path, 1) != 0) {
+        snprintf(output, output_size, "ERROR: setenv IRECV_QEMU_SOCKET failed (%d)", errno);
+        return -1;
+    }
+    pause_time.tv_sec = 0;
+    pause_time.tv_nsec = 250000000L;
+    for (attempt = 1; attempt <= 40; ++attempt) {
+        error = irecv_open_with_ecid(client, 0);
+        if (error == IRECV_E_SUCCESS && *client)
+            break;
+        if (*client) {
+            irecv_close(*client);
+            *client = NULL;
+        }
+        if (attempt < 40)
+            (void)nanosleep(&pause_time, NULL);
+    }
+    if (error != IRECV_E_SUCCESS || !*client) {
+        snprintf(output, output_size, "ERROR: libirecovery connection failed (%d: %s)",
+                 error, irecv_strerror(error));
+        return -1;
+    }
+    *info = irecv_get_device_info(*client);
+    error = irecv_get_mode(*client, mode);
+    (void)irecv_devices_get_device_by_client(*client, device);
+    if (error != IRECV_E_SUCCESS || !*info) {
+        snprintf(output, output_size, "ERROR: reading USB device identity failed (%d: %s)",
+                 error, irecv_strerror(error));
+        irecv_close(*client);
+        *client = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+static int require_n72_recovery(const struct irecv_device_info *info, irecv_device_t device,
+                                int mode, char *output, size_t output_size)
+{
+    if (strcmp(mode_name(mode), "Recovery") != 0 || info->cpid != 0x8720 ||
+        info->pid != 0x1281 || !device || !device->product_type ||
+        strcmp(device->product_type, "iPod2,1") != 0) {
+        snprintf(output, output_size,
+                 "ERROR: Recovery tools require iPod2,1 Recovery (CPID 0x8720/PID 0x1281); got CPID 0x%04x PID 0x%04x PRODUCT %s MODE %s",
+                 info->cpid, info->pid,
+                 (device && device->product_type) ? device->product_type : "unknown",
+                 mode_name(mode));
+        return -1;
+    }
+    return 0;
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_un1box_android_RecoveryIbsSUpload_nativeQueryWithSocket(JNIEnv *env, jclass clazz, jstring rpc_socket)
+{
+    irecv_client_t client = NULL;
+    const struct irecv_device_info *info = NULL;
+    irecv_device_t device = NULL;
+    int mode = 0;
+    const char *socket_path = NULL;
+    char output[512];
+    (void)clazz;
+
+    if (!rpc_socket)
+        return (*env)->NewStringUTF(env, "ERROR: missing Recovery RPC socket");
+    socket_path = (*env)->GetStringUTFChars(env, rpc_socket, NULL);
+    if (!socket_path)
+        return (*env)->NewStringUTF(env, "ERROR: could not read Recovery RPC socket");
+    if (open_tool_client(socket_path, &client, &info, &device, &mode, output, sizeof(output)) == 0) {
+        snprintf(output, sizeof(output), "CPID: 0x%04x\nPID: 0x%04x\nPRODUCT: %s\nMODE: %s\n",
+                 info->cpid, info->pid,
+                 (device && device->product_type) ? device->product_type : "unknown",
+                 mode_name(mode));
+        irecv_close(client);
+    } else {
+        const char *diag = irecv_qemu_last_error();
+        if (diag && diag[0]) {
+            size_t used = strlen(output);
+            if (used < sizeof(output) - 1)
+                snprintf(output + used, sizeof(output) - used, "\\nTransport: %.180s", diag);
+    }
+    }
+    (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
+    return (*env)->NewStringUTF(env, output);
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_un1box_android_RecoveryIbsSUpload_nativeSendRecoveryCommand(JNIEnv *env, jclass clazz,
+                                                                     jstring command_text, jstring rpc_socket)
+{
+    irecv_client_t client = NULL;
+    const struct irecv_device_info *info = NULL;
+    irecv_device_t device = NULL;
+    int mode = 0;
+    irecv_error_t error;
+    const char *command = NULL;
+    const char *socket_path = NULL;
+    char output[512];
+    (void)clazz;
+
+    if (!command_text || !rpc_socket)
+        return (*env)->NewStringUTF(env, "ERROR: missing iBoot command or RPC socket");
+    command = (*env)->GetStringUTFChars(env, command_text, NULL);
+    socket_path = (*env)->GetStringUTFChars(env, rpc_socket, NULL);
+    if (!command || !socket_path) {
+        if (command) (*env)->ReleaseStringUTFChars(env, command_text, command);
+        if (socket_path) (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
+        return (*env)->NewStringUTF(env, "ERROR: could not read iBoot command arguments");
+    }
+    if (open_tool_client(socket_path, &client, &info, &device, &mode, output, sizeof(output)) != 0)
+        goto done_command;
+    if (require_n72_recovery(info, device, mode, output, sizeof(output)) != 0)
+        goto close_command;
+    error = irecv_send_command(client, command);
+    if (error != IRECV_E_SUCCESS)
+        snprintf(output, sizeof(output), "ERROR: iBoot command failed (%d: %s)", error, irecv_strerror(error));
+    else
+        snprintf(output, sizeof(output), "OK: iBoot accepted command: %s", command);
+close_command:
+    irecv_close(client);
+done_command:
+    if (strncmp(output, "ERROR:", 6) == 0) {
+        const char *diag = irecv_qemu_last_error();
+        if (diag && diag[0]) {
+            size_t used = strlen(output);
+            if (used < sizeof(output) - 1)
+                snprintf(output + used, sizeof(output) - used, "\\nTransport: %.160s", diag);
+        }
+    }
+    (*env)->ReleaseStringUTFChars(env, command_text, command);
+    (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
+    return (*env)->NewStringUTF(env, output);
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_un1box_android_RecoveryIbsSUpload_nativeSendCustomFile(JNIEnv *env, jclass clazz,
+                                                                 jstring file_path, jstring rpc_socket)
+{
+    irecv_client_t client = NULL;
+    const struct irecv_device_info *info = NULL;
+    irecv_device_t device = NULL;
+    int mode = 0;
+    irecv_error_t error;
+    const char *path = NULL;
+    const char *socket_path = NULL;
+    char output[512];
+    (void)clazz;
+
+    if (!file_path || !rpc_socket)
+        return (*env)->NewStringUTF(env, "ERROR: missing custom file path or RPC socket");
+    path = (*env)->GetStringUTFChars(env, file_path, NULL);
+    socket_path = (*env)->GetStringUTFChars(env, rpc_socket, NULL);
+    if (!path || !socket_path) {
+        if (path) (*env)->ReleaseStringUTFChars(env, file_path, path);
+        if (socket_path) (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
+        return (*env)->NewStringUTF(env, "ERROR: could not read custom file arguments");
+    }
+    if (open_tool_client(socket_path, &client, &info, &device, &mode, output, sizeof(output)) != 0)
+        goto done_file;
+    if (require_n72_recovery(info, device, mode, output, sizeof(output)) != 0)
+        goto close_file;
+    error = irecv_send_file(client, path, IRECV_SEND_OPT_NONE);
+    if (error != IRECV_E_SUCCESS)
+        snprintf(output, sizeof(output), "ERROR: custom Recovery file upload failed (%d: %s)", error, irecv_strerror(error));
+    else
+        snprintf(output, sizeof(output), "OK: custom Recovery file uploaded (%s)", path);
+close_file:
+    irecv_close(client);
+done_file:
+    if (strncmp(output, "ERROR:", 6) == 0) {
+        const char *diag = irecv_qemu_last_error();
+        if (diag && diag[0]) {
+            size_t used = strlen(output);
+            if (used < sizeof(output) - 1)
+                snprintf(output + used, sizeof(output) - used, "\\nTransport: %.160s", diag);
+        }
+    }
+    (*env)->ReleaseStringUTFChars(env, file_path, path);
+    (*env)->ReleaseStringUTFChars(env, rpc_socket, socket_path);
+    return (*env)->NewStringUTF(env, output);
+}

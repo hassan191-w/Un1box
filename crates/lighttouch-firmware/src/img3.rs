@@ -85,9 +85,11 @@ pub fn unencrypted_recovery(d: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     if d.len() < 0x14 || d[0..4] != [0x33, 0x67, 0x6D, 0x49] {
         return Err(crate::unsupported!("not an IMG3 Recovery picture"));
     }
+    // IMG3 may be embedded in a larger IPSW/member buffer. Trust the declared
+    // container length only after checking that it is within the supplied bytes.
     let full = u32le(d, 4) as usize;
-    if full != d.len() || &d[16..20] != b"recm" {
-        return Err(crate::unsupported!("Recovery IMG3 must have exact size and ident=recm"));
+    if full < 0x14 || full > d.len() || &d[16..20] != b"recm" {
+        return Err(crate::unsupported!("Recovery IMG3 has an invalid header or ident (expected recm)"));
     }
 
     let mut out = d[..0x14].to_vec();
@@ -269,7 +271,10 @@ mod tests {
         d[8..12].copy_from_slice(&(full - 0x14).to_le_bytes());
 
         let plain = b"decoded-recovery-image";
-        let rebuilt = unencrypted_recovery(&d, plain).unwrap();
+        // A valid IMG3 may be supplied from a larger buffer with trailing bytes.
+        let mut source_with_trailing = d.clone();
+        source_with_trailing.extend_from_slice(b"trailing");
+        let rebuilt = unencrypted_recovery(&source_with_trailing, plain).unwrap();
         let parsed = tags(&rebuilt).unwrap();
         assert!(!parsed.contains_key("KBAG"));
         assert!(!parsed.contains_key("SHSH"));

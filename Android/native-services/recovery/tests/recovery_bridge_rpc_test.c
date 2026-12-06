@@ -104,6 +104,23 @@ static void *mock_qemu(void *opaque)
         h = read_frame(args->fd);
         assert(h.address == 1 && h.endpoint == 0 && h.length == 0);
         write_frame(args->fd, 1, 0, 0, NULL);
+    } else if (args->scenario == 9) {
+        struct urw_tcpusb_header h = read_frame(args->fd);
+        uint8_t setup[8];
+        assert(h.endpoint == 0 && h.flags == 1 && h.length == 8);
+        assert(urw_recv_all(args->fd, setup, 8, 2000) == URW_IO_OK);
+        assert(setup[0] == 0x80 && setup[1] == 6 &&
+               urw_get_le16(setup + 2) == 0x0100);
+        write_frame(args->fd, 0, 0, 8, NULL);
+        h = read_frame(args->fd);
+        assert(h.endpoint == 0x80 && h.length == 18);
+        const uint8_t device[] = {
+            18, 1, 0, 2, 0, 0, 0, 64, 0xac, 0x05, 0x27, 0x12,
+            0, 1, 0, 0, 1, 1
+        };
+        /* Deliberately mismatch the response endpoint to emulate a stale
+         * transfer left behind by the previous iBoot USB session. */
+        write_frame(args->fd, 0, 0x81, 18, device);
     } else if (args->scenario == 5) {
         struct urw_tcpusb_header h = read_frame(args->fd);
         assert(h.endpoint == 0xff && h.flags == 8 && h.length == 12);
@@ -320,6 +337,56 @@ int main(void)
     close(qemu_client);
     close_guest(&bridge);
     close(tcp_listener);
+    bridge.tcp_listener = -1;
+
+    /* A stale USB stream that returns a malformed descriptor response must
+     * be discarded; the following query must accept the newly enumerated guest. */
+    bridge.tcp_listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(bridge.tcp_listener >= 0);
+    memset(&tcp_address, 0, sizeof(tcp_address));
+    tcp_address.sin_family = AF_INET;
+    tcp_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    tcp_address.sin_port = 0;
+    assert(bind(bridge.tcp_listener, (struct sockaddr *)&tcp_address, sizeof(tcp_address)) == 0);
+    assert(listen(bridge.tcp_listener, 2) == 0);
+    tcp_address_size = sizeof(tcp_address);
+    assert(getsockname(bridge.tcp_listener, (struct sockaddr *)&tcp_address,
+                       &tcp_address_size) == 0);
+
+    qemu_client = socket(AF_INET, SOCK_STREAM, 0);
+    assert(qemu_client >= 0);
+    assert(connect(qemu_client, (struct sockaddr *)&tcp_address, sizeof(tcp_address)) == 0);
+    args.fd = qemu_client;
+    args.scenario = 5;
+    assert(pthread_create(&thread, NULL, mock_qemu, &args) == 0);
+    result = query_device(&bridge, &reply, &reply_length);
+    assert(result == 6 && bridge.connected);
+    free(reply); reply = NULL; reply_length = 0;
+    assert(pthread_join(thread, NULL) == 0);
+
+    args.fd = qemu_client;
+    args.scenario = 9;
+    assert(pthread_create(&thread, NULL, mock_qemu, &args) == 0);
+    result = query_device(&bridge, &reply, &reply_length);
+    assert(result == URW_TCPUSB_IO_ERROR);
+    assert(!bridge.connected && bridge.guest_fd == -1);
+    assert(pthread_join(thread, NULL) == 0);
+    close(qemu_client);
+
+    qemu_client = socket(AF_INET, SOCK_STREAM, 0);
+    assert(qemu_client >= 0);
+    assert(connect(qemu_client, (struct sockaddr *)&tcp_address, sizeof(tcp_address)) == 0);
+    args.fd = qemu_client;
+    args.scenario = 5;
+    assert(pthread_create(&thread, NULL, mock_qemu, &args) == 0);
+    result = query_device(&bridge, &reply, &reply_length);
+    assert(result == 6 && bridge.connected);
+    assert(urw_get_le32(reply) == 0x1227);
+    free(reply); reply = NULL; reply_length = 0;
+    assert(pthread_join(thread, NULL) == 0);
+    close(qemu_client);
+    close_guest(&bridge);
+    close(bridge.tcp_listener);
     bridge.tcp_listener = -1;
 
     /* A real restore-kernel PID transition must trigger the same live handoff. */

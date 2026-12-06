@@ -555,6 +555,10 @@ static void serve_rpc_client(struct bridge *bridge, int client)
     pthread_mutex_lock(&bridge->lock);
     int32_t result = process_rpc(bridge, operation, payload, payload_length,
                                  &reply, &reply_length);
+    fprintf(stderr,
+            "[recovery-bridge] op=%u process result=%d reply_length=%u reply=%s connected=%d handed_off=%d\n",
+            operation, result, reply_length, reply ? "yes" : "no",
+            bridge->connected ? 1 : 0, bridge->handed_off ? 1 : 0);
     pthread_mutex_unlock(&bridge->lock);
     free(payload);
 
@@ -565,6 +569,9 @@ static void serve_rpc_client(struct bridge *bridge, int client)
         reply_length = 0;
     }
     if (urw_rpc_response_encode(response, result, reply_length) == 0) {
+        fprintf(stderr,
+                "[recovery-bridge] op=%u send header result=%d reply_length=%u\n",
+                operation, result, reply_length);
         (void)urw_send_all(client, response, sizeof(response), 30000);
         if (reply_length)
             (void)urw_send_all(client, reply, reply_length, 30000);

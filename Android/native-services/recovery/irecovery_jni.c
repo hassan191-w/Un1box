@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "libirecovery.h"
 
 static const char *mode_name(int mode)
@@ -52,8 +53,8 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeQuery(JNIEnv *env, jclass clazz
 
 /*
  * Upload iBSS in the same process and through the same patched transport as
- * nativeQuery(). This avoids relying on ProcessBuilder environment propagation
- * or a second process opening the private RPC socket.
+ * nativeQuery(). Retry opening the transport because USB enumeration can lag
+ * behind the QEMU USB-TCP handshake and the first DFU query.
  */
 JNIEXPORT jstring JNICALL
 Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass clazz,
@@ -61,12 +62,15 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass cl
                                                            jstring rpc_socket)
 {
     irecv_client_t client = NULL;
-    irecv_error_t error;
+    irecv_error_t error = IRECV_E_UNKNOWN_ERROR;
     int mode = 0;
     const struct irecv_device_info *info;
+    irecv_device_t device = NULL;
     const char *path = NULL;
     const char *socket_path = NULL;
     char output[512];
+    struct timespec pause_time;
+    int attempt;
     (void)clazz;
 
     if (!file_path || !rpc_socket)
@@ -85,9 +89,25 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass cl
         goto done;
     }
 
-    error = irecv_open_with_ecid(&client, 0);
+    pause_time.tv_sec = 0;
+    pause_time.tv_nsec = 250000000L;
+    for (attempt = 1; attempt <= 120; ++attempt) {
+        client = NULL;
+        error = irecv_open_with_ecid(&client, 0);
+        if (error == IRECV_E_SUCCESS && client)
+            break;
+
+        if (client) {
+            irecv_close(client);
+            client = NULL;
+        }
+        if (attempt < 120)
+            (void)nanosleep(&pause_time, NULL);
+    }
+
     if (error != IRECV_E_SUCCESS || !client) {
-        snprintf(output, sizeof(output), "ERROR: opening DFU transport failed: %d (%s)",
+        snprintf(output, sizeof(output),
+                 "ERROR: DFU transport did not become available after 30 seconds (%d: %s)",
                  error, irecv_strerror(error));
         goto done;
     }
@@ -99,10 +119,15 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass cl
                  error, irecv_strerror(error));
         goto close_client;
     }
-    if (mode != IRECV_K_DFU_MODE || info->cpid != 0x8720) {
+    (void)irecv_devices_get_device_by_client(client, &device);
+    if (mode != IRECV_K_DFU_MODE || info->cpid != 0x8720 ||
+        info->pid != 0x1227 || !device || !device->product_type ||
+        strcmp(device->product_type, "iPod2,1") != 0) {
         snprintf(output, sizeof(output),
-                 "ERROR: refusing iBSS upload to unexpected device (CPID 0x%04x, PID 0x%04x, mode %s)",
-                 info->cpid, info->pid, mode_name(mode));
+                 "ERROR: refusing iBSS upload to unexpected device (CPID 0x%04x, PID 0x%04x, PRODUCT %s, mode %s)",
+                 info->cpid, info->pid,
+                 (device && device->product_type) ? device->product_type : "unknown",
+                 mode_name(mode));
         goto close_client;
     }
 
@@ -113,7 +138,7 @@ Java_org_un1box_android_RecoveryIbsSUpload_nativeSendFile(JNIEnv *env, jclass cl
         goto close_client;
     }
     snprintf(output, sizeof(output),
-             "OK: iBSS upload completed with DFU_NOTIFY_FINISH (CPID 0x%04x, PID 0x%04x).",
+             "OK: iBSS upload completed with DFU_NOTIFY_FINISH (CPID 0x%04x, PID 0x%04x, PRODUCT iPod2,1).",
              info->cpid, info->pid);
 
 close_client:

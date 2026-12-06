@@ -36,7 +36,7 @@ internal object Native {
     external fun setPresentScale(mode: Int)
     external fun setPresentVisible(visible: Boolean)
     external fun start(libraryRoot: String, id: String, headphones: Boolean, bootMode: String): String
-    /** Explicit cold recovery for a selected N72 Recovery boot; writable state is retained. */
+    /** Explicit cold Recovery boot for a supported N72 or K48 iBoot route; writable state is retained. */
     external fun startRecovery(libraryRoot: String, id: String, headphones: Boolean): String
     external fun recoverStart(libraryRoot: String, id: String, headphones: Boolean): String
     external fun status(): Array<String>

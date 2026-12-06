@@ -89,7 +89,32 @@ internal object RecoveryIbsSUpload {
         }
     }
 
+    fun queryDevice(rpcSocket: String): String {
+        require(rpcSocket.isNotBlank()) { "The Recovery RPC socket is unavailable." }
+        return nativeQueryWithSocket(rpcSocket)
+    }
+
+    fun runRecoveryCommand(command: String, rpcSocket: String): String {
+        require(command.isNotBlank() && command.length <= 512 && '\\n' !in command && '\\r' !in command) {
+            "Enter one iBoot command (up to 512 characters)."
+        }
+        require(rpcSocket.isNotBlank()) { "The Recovery RPC socket is unavailable." }
+        return nativeSendRecoveryCommand(command, rpcSocket)
+    }
+
+    fun sendCustomRecoveryFile(filePath: String, rpcSocket: String): String {
+        val file = File(filePath)
+        require(file.isFile && file.extension.lowercase() in setOf("img3", "bin")) {
+            "Choose an existing .img3 or .bin file."
+        }
+        require(rpcSocket.isNotBlank()) { "The Recovery RPC socket is unavailable." }
+        return nativeSendCustomFile(file.absolutePath, rpcSocket)
+    }
+
     private external fun nativeQuery(): String
+    private external fun nativeQueryWithSocket(rpcSocket: String): String
+    private external fun nativeSendRecoveryCommand(command: String, rpcSocket: String): String
+    private external fun nativeSendCustomFile(path: String, rpcSocket: String): String
     private external fun nativeSendFile(path: String, rpcSocket: String): String
     private external fun nativeSendIbecAndGo(path: String, rpcSocket: String): String
     private external fun nativeSendRecoveryPicture(path: String, rpcSocket: String): String

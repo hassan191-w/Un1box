@@ -63,6 +63,8 @@ on:
       - "crates/lighttouch-firmware/src/n72nor.rs"
       - "Portable/src/Storage.cpp"
       - "Portable/src/BootMode.hpp"
+      - "ci/engine-patches/0004-engine-ipod-boot-modes.patch"
+      - "tests/engine-patches/run.py"
       - "crates/lighttouch-firmware/src/img3.rs"
       - ".github/workflows/android-perf-apk.yml"
   pull_request:

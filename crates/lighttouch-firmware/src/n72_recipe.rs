@@ -714,7 +714,7 @@ impl Board for N72Board {
             // Keep the original Recovery cable/iTunes picture from this board's all_flash IMG3 set.
             // Prefer the known 240px S5L8720 image, but accept a board-local recoverymode variant.
             let all_flash_names = ipsw.names()?;
-            let exact_picture = "recoverymode@240~iphone.s5l8720x.img3";
+            let exact_picture = "recoverymode.s5l8720x.img3";
             let picture_member = all_flash_names
                 .iter()
                 .find(|member| member.starts_with(&self.prefix)

@@ -248,10 +248,10 @@ class EngineService : Service() {
                     putString("error", reason)
                 }
             }
-            if (bootMode == "dfu" && board != "n72ap") {
+            if (bootMode == "dfu" && !n72Recovery) {
                 return Bundle().apply {
                     putString("state", "failed")
-                    putString("error", "DFU currently requires the N72 SecureROM route; K48 and kboot devices are not enabled.")
+                    putString("error", "DFU currently supports only N72 firmware builds 7E18 and 8C148.")
                 }
             }
             // Both supported Recovery paths need a prepared NOR and decrypted iBoot.

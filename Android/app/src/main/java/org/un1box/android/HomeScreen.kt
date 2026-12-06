@@ -92,6 +92,9 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
         // Floats over the device under the top bar, so a message never resizes the guest screen.
         ErrorBanner(host.error, host::dismissError, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(start = 16.dp, end = 16.dp, top = 68.dp))
+        if (host.recoveryToolsAvailable) {
+            RecoveryToolsPanel(host, Modifier.align(Alignment.TopEnd).padding(top = 66.dp, end = 12.dp).zIndex(3f))
+        }
         // For automation (tools/perf): the raw session state as text.
         Text(host.status, Modifier.align(Alignment.TopStart).size(1.dp).testTag("session_status"), color = Color.Transparent, fontSize = 1.sp)
     }
@@ -99,9 +102,6 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
         if (host.selected?.board == "n72ap" && host.status in listOf("starting", "running", "paused")) {
             while (true) { host.refreshRecoveryTools(); delay(2000) }
         }
-    }
-    if (host.recoveryToolsAvailable) {
-        RecoveryToolsPanel(host, Modifier.align(Alignment.TopEnd).padding(top = 66.dp, end = 12.dp).zIndex(3f))
     }
     if (confirmStop) StopDialog(host) { confirmStop = false }
 }

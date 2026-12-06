@@ -26,16 +26,22 @@ internal object RecoveryIbsSUpload {
         }
 
         AppLog.i("N72 iBSS upload: $result")
-        val after = awaitMode("Recovery", 35)
+        val after = awaitMode("Recovery", 35, logQueries = true)
+        AppLog.i("N72 post-upload USB query (final): $after")
         requireDeviceIdentity(after, "Recovery", "0x1281")
         AppLog.i("N72 7E18 iBSS uploaded; in-process libirecovery confirmed CPID 0x8720, iPod2,1, Recovery mode.")
     }
 
-    private fun awaitMode(mode: String, seconds: Int): String {
+    private fun awaitMode(mode: String, seconds: Int, logQueries: Boolean = false): String {
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(seconds.toLong())
         var last = ""
+        var lastLogged = ""
         while (System.nanoTime() < deadline) {
             last = nativeQuery()
+            if (logQueries && last != lastLogged) {
+                AppLog.i("N72 USB query while waiting for $mode: $last")
+                lastLogged = last
+            }
             if (!last.startsWith("ERROR:") && last.contains("MODE: $mode")) return last
             Thread.sleep(250)
         }

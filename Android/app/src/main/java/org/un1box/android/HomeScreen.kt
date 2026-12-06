@@ -99,7 +99,7 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
         Text(host.status, Modifier.align(Alignment.TopStart).size(1.dp).testTag("session_status"), color = Color.Transparent, fontSize = 1.sp)
     }
     LaunchedEffect(host.status, host.selected?.board) {
-        if (host.selected?.board == "n72ap" && host.status in listOf("starting", "running", "paused")) {
+        if (host.selected?.board in setOf("n72ap", "k48ap") && host.status in listOf("starting", "running", "paused")) {
             while (true) { host.refreshRecoveryTools(); delay(2000) }
         }
     }
@@ -119,12 +119,12 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
                 Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
                 Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
-                if (device?.board == "n72ap") {
+                if (device?.board in setOf("n72ap", "k48ap")) {
                     Box {
                         Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
                         DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("Enter Recovery (iPod touch 2G)") },
+                                text = { Text(if (device?.board == "k48ap") "Enter Recovery (iPad 1)" else "Enter Recovery (iPod touch 2G)") },
                                 onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
                                 modifier = Modifier.testTag("boot_recovery")
                             )

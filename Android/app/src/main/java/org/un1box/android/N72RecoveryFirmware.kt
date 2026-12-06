@@ -20,12 +20,11 @@ internal object N72RecoveryFirmware {
     private const val EXPECTED_SHA1 = "6e4a1edc0316d03eb22da79c4690f9c9144bbf2b"
     private const val EXPECTED_SIZE = 67_770L
     private const val RECOVERY_IMAGE_PATH =
-        "/content.info.apple.com/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
-    // Apple’s historical firmware CDN endpoint is HTTP-only; also try the current
-    // Apple download hostname in case the legacy Akamai alias does not resolve.
+        "/iPhone/061-6617.20090617.Ew3RP/x12222100_Recovery.ipsw"
+    // Use Apple's current secure download hostname; the legacy edgesuite alias
+    // no longer resolves reliably on Android networks.
     private val RECOVERY_IMAGE_URLS = listOf(
-        "http://appldnld.apple.com.edgesuite.net" + RECOVERY_IMAGE_PATH,
-        "http://appldnld.apple.com" + RECOVERY_IMAGE_PATH
+        "https://secure-appldnld.apple.com" + RECOVERY_IMAGE_PATH
     )
 
     fun imageFile(context: Context): File =

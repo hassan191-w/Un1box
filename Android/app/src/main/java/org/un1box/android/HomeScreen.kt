@@ -119,7 +119,8 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
                 Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
                 Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
-                if (device?.board in setOf("n72ap", "k48ap")) {
+                if ((device?.board == "n72ap" && device.build in setOf("7E18", "8C148")) ||
+                    (device?.board == "k48ap" && device.build == "9B206")) {
                     Box {
                         Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
                         DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {

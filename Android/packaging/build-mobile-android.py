@@ -60,7 +60,7 @@ DAEMON_PATCHES = (  # applied in this order
 )
 HELPER = APP / 'Android/native-services/lt_appservice.c'
 RECOVERY = APP / 'Android/native-services/recovery'
-RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h', 'irecovery_transport.inc', 'patch-libirecovery.py', 'LGPL-2.1.txt'))
+RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h', 'irecovery_transport.inc', 'patch-libirecovery.py', 'irecovery_jni.c', 'LGPL-2.1.txt'))
 IRECOVERY_COMMIT = '93c117c29b1f6669bc4ceca8b84e1df06449fe33'
 IRECOVERY_URL = 'https://github.com/libimobiledevice/libirecovery.git'
 CURL_STUB = (HERE / 'curl-stub/curl/curl.h', HERE / 'curl-stub/curl_stub.c')
@@ -322,6 +322,19 @@ def main():
     if not irecovery_binary.read_bytes().startswith(b'\x7fELF'):
         raise RuntimeError('Refuse to package a non-ELF libirecovery executable')
 
+    # JNI-facing shared lib: query and iBSS upload happen inside the Android app process.
+    irecovery_jni = build / 'libirecovery_jni.so'
+    run([cc] + flags.split() + ['-std=gnu11', '-DIRECV_STATIC',
+                                '-DPACKAGE_VERSION="qemu-93c117c"',
+                                '-DPACKAGE_URL="https://github.com/libimobiledevice/libirecovery"',
+                                '-DPACKAGE_BUGREPORT="https://github.com/libimobiledevice/libirecovery/issues"',
+                                '-I', irecovery_source / 'include',
+                                '-shared', '-fPIC', '-Wl,--no-undefined',
+                                patched_source, RECOVERY / 'irecovery_jni.c',
+                                '-o', irecovery_jni] + ldflags.split() + irecovery_pc + ['-pthread'], build)
+    if not irecovery_jni.read_bytes().startswith(b'\x7fELF'):
+        raise RuntimeError('Refuse to package a non-ELF JNI libirecovery library')
+
     # The helper.
     pc = subprocess.check_output(['pkg-config', '--static', '--cflags', '--libs', 'libimobiledevice-1.0', 'libplist-2.0'],
                                  env=env, text=True).split()
@@ -344,7 +357,7 @@ def main():
     nm = tools / 'llvm-nm'
     for source, name in ((executable, 'libusbmuxd_qemu.so'), (helper, 'liblt_appservice.so'),
                          (recovery_bridge, 'libusb_recovery_bridge.so'),
-                         (irecovery_binary, 'libirecovery_qemu.so')):
+                         (irecovery_binary, 'libirecovery_qemu.so'), (irecovery_jni, 'libirecovery_jni.so')):
         unstripped = build / (name + '.unstripped')
         shutil.copyfile(source, unstripped)
         # Nothing from libtatsu or the curl stub may reach a shipped executable.
@@ -359,7 +372,9 @@ def main():
         if not set(needed) <= ALLOWED_NEEDED:
             raise RuntimeError('{} needs non-system libraries: {}'.format(name, needed))
         headers = subprocess.check_output([str(readelf), '-hl', str(target)], text=True)
-        if 'DYN' not in headers or '/system/bin/linker64' not in headers or 'AArch64' not in headers:
+        if 'DYN' not in headers or 'AArch64' not in headers:
+            raise RuntimeError(name + ' is not an AArch64 Android ELF DYN image')
+        if name != 'libirecovery_jni.so' and '/system/bin/linker64' not in headers:
             raise RuntimeError(name + ' is not an AArch64 Android PIE executable')
         results[name] = dict(sha256=sha(target), size=target.stat().st_size, needed=needed)
 

@@ -208,73 +208,160 @@ internal fun statusLabel(status: String) = when (status) {
 internal val DialogTags = Modifier.semantics { testTagsAsResourceId = true }
 
 
-/** Compact host-side controls for the physical N72 device while libirecovery sees DFU/Recovery. */
+/** Compact 3uTools-inspired host panel for the connected physical device. */
 @Composable
 internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) {
     var dialogOpen by remember { mutableStateOf(false) }
-    var command by remember { mutableStateOf("setenv boot-args -v") }
-    Card(modifier.widthIn(max = 292.dp), colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
-    ), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Mini 3uTools", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = host::refreshRecoveryTools, enabled = !host.recoveryToolsBusy) { Text("Refresh") }
-            Button(onClick = { dialogOpen = true }) { Text("Show") }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var command by remember { mutableStateOf("printenv") }
+    val blue = Color(0xFF1E88E5)
+    val deepBlue = Color(0xFF0D47A1)
+    val terminal = Color(0xFF101418)
+    val infoLines = host.recoveryInfo.lines().filter { it.isNotBlank() }
+    val mode = when {
+        host.recoveryInfo.contains("MODE: Recovery", ignoreCase = true) -> "Recovery Mode"
+        host.recoveryInfo.contains("MODE: DFU", ignoreCase = true) -> "DFU Mode"
+        else -> "Waiting for device"
+    }
+    val connected = mode != "Waiting for device"
+    Card(modifier.widthIn(max = 310.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF7FAFE)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp), shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(deepBlue, blue)))
+            .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("3uTools Mini", color = Color.White, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(if (connected) "● Connected" else "● Waiting",
+                color = if (connected) Color(0xFFB9F6CA) else Color(0xFFFFE082),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            TextButton(onClick = host::refreshRecoveryTools, enabled = !host.recoveryToolsBusy) { Text("↻", color = Color.White) }
+            Button(onClick = { dialogOpen = true },
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = deepBlue),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)) { Text("Open", fontWeight = FontWeight.Bold) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(
+                if (mode == "Recovery Mode") Color(0xFF2EAD62) else if (mode == "DFU Mode") Color(0xFFFFA000) else Color.Gray))
+            Spacer(Modifier.width(7.dp))
+            Text(if (connected) "Connected - $mode" else mode, color = Color(0xFF263238),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
     }
     if (dialogOpen) {
         AlertDialog(
             modifier = DialogTags.testTag("mini_3utools_dialog"),
             onDismissRequest = { if (!host.recoveryToolsBusy) dialogOpen = false },
-            title = { Text("Mini 3uTools") },
-            text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                    Text("Live device information", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    Text(host.recoveryInfo.ifBlank { "Waiting for DFU / Recovery device…" },
-                        style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = host::exitRecovery,
-                            enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy,
-                            modifier = Modifier.weight(1f)) { Text("Exit Recovery") }
-                        OutlinedButton(onClick = host::rebootRecovery,
-                            enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy,
-                            modifier = Modifier.weight(1f)) { Text("Reboot") }
+            title = {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(deepBlue, blue))).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("3uTools Mini", color = Color.White, fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text(if (connected) "● $mode" else "● Offline",
+                            color = if (connected) Color(0xFFB9F6CA) else Color(0xFFFFE082),
+                            style = MaterialTheme.typography.labelSmall)
                     }
-                    OutlinedButton(onClick = host::pickRecoveryFile,
-                        enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy,
-                        modifier = Modifier.fillMaxWidth()) { Text("Send File (.img3 / .bin)") }
-                    Spacer(Modifier.height(10.dp))
-                    Text("iBoot Console", style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(
-                        value = command, onValueChange = { if (it.length <= 512 && '\n' !in it && '\r' !in it) command = it },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Command") }
-                    )
-                    Button(onClick = { host.runRecoveryCommand(command) },
-                        enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy && command.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()) { Text("Send command") }
-                    if (host.recoveryOutput.isNotBlank()) {
-                        Text(host.recoveryOutput, Modifier.padding(top = 8.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (host.recoveryOutput.startsWith("ERROR:")) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (host.recoveryToolsBusy) {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    if (!host.recoveryToolsInRecovery) {
-                        Text("DFU mode is read-only here. Switch to Recovery to use iBoot commands and file upload.",
-                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TabRow(selectedTabIndex = selectedTab, containerColor = Color(0xFFEAF3FC), contentColor = deepBlue) {
+                        listOf("iDevice", "Toolbox", "Console").forEachIndexed { index, label ->
+                            Tab(selected = selectedTab == index, onClick = { selectedTab = index },
+                                text = { Text(label, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal) })
+                        }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { dialogOpen = false }, enabled = !host.recoveryToolsBusy) { Text("Close") }
-            }
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState())) {
+                    when (selectedTab) {
+                        0 -> {
+                            Text("DEVICE INFORMATION", color = deepBlue, fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(8.dp))
+                            if (infoLines.isEmpty()) Text("Waiting for device information…", style = MaterialTheme.typography.bodyMedium)
+                            else infoLines.forEach { line ->
+                                val split = line.split(":", limit = 2)
+                                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                                    Text(split.first().trim(), modifier = Modifier.width(112.dp), color = Color(0xFF607D8B),
+                                        style = MaterialTheme.typography.labelMedium)
+                                    Text(split.getOrElse(1) { "" }.trim().ifEmpty { line }, modifier = Modifier.weight(1f),
+                                        color = Color(0xFF263238), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                }
+                                HorizontalDivider(color = Color(0xFFE4EAF0))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Mode: $mode", color = deepBlue, fontWeight = FontWeight.SemiBold)
+                        }
+                        1 -> {
+                            Text("QUICK TOOLS", color = deepBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = host::exitRecovery, enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy,
+                                modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = blue)) {
+                                Text("Exit Recovery Mode")
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { host.runRecoveryCommand("reboot") },
+                                    enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Reboot") }
+                                OutlinedButton(onClick = { host.runRecoveryCommand("poweroff") },
+                                    enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Power Off") }
+                            }
+                            Text("CUSTOM BOOT-ARGS", color = deepBlue, fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { host.runRecoveryCommand("setenv boot-args -v") },
+                                    enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Verbose -v") }
+                                OutlinedButton(onClick = { host.runRecoveryCommand("setenv boot-args") },
+                                    enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.weight(1f)) { Text("Normal Boot") }
+                            }
+                            OutlinedButton(onClick = { host.runRecoveryCommand("saveenv") },
+                                enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.fillMaxWidth()) {
+                                Text("Save NVRAM settings")
+                            }
+                            OutlinedButton(onClick = host::pickRecoveryFile,
+                                enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.fillMaxWidth()) {
+                                Text("Send Payload / IMG3 (.img3 / .bin)")
+                            }
+                            Text("Firmware upload and NVRAM changes are enabled only in a verified Recovery session.",
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFF607D8B), modifier = Modifier.padding(top = 8.dp))
+                        }
+                        else -> {
+                            Text("IBOOT CONSOLE", color = deepBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("help", "printenv", "saveenv").forEach { quick ->
+                                    TextButton(onClick = { host.runRecoveryCommand(quick) },
+                                        enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy) { Text(quick) }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("fsboot", "reboot").forEach { quick ->
+                                    TextButton(onClick = { host.runRecoveryCommand(quick) },
+                                        enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy) { Text(quick) }
+                                }
+                            }
+                            OutlinedTextField(value = command,
+                                onValueChange = { if (it.length <= 512 && '\n' !in it && '\r' !in it) command = it },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Enter iBoot command") })
+                            Button(onClick = { host.runRecoveryCommand(command) },
+                                enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy && command.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = blue)) { Text("Send command") }
+                            Spacer(Modifier.height(10.dp))
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(terminal).padding(10.dp)) {
+                                Text("RECOVERY CONSOLE", color = Color(0xFF80CBC4),
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(host.recoveryOutput.ifBlank { "Waiting for command output…" },
+                                    color = Color(0xFFB9F6CA), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (host.recoveryToolsBusy) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = blue)
+                    }
+                    if (mode == "DFU Mode") Text(
+                        "DFU is a SecureROM state. iBoot console commands and file upload are disabled until Recovery is reached.",
+                        Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = Color(0xFF9A6500))
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialogOpen = false }, enabled = !host.recoveryToolsBusy) { Text("Close") } }
         )
     }
 }

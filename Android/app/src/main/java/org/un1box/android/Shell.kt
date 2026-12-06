@@ -49,6 +49,16 @@ interface GuestHost {
     val profileAutomatic: Boolean
     val profileBusy: Boolean
     val profileNotice: String
+    val recoveryInfo: String
+    val recoveryOutput: String
+    val recoveryToolsBusy: Boolean
+    val recoveryToolsAvailable: Boolean
+    val recoveryToolsInRecovery: Boolean
+    fun refreshRecoveryTools()
+    fun exitRecovery()
+    fun rebootRecovery()
+    fun runRecoveryCommand(command: String)
+    fun pickRecoveryFile()
     val storeInstalling: Boolean
     /** The engine can save this guest's state (Save & Stop); false until supported on this host. */
     val canSaveState: Boolean

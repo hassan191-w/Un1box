@@ -711,8 +711,9 @@ impl Board for N72Board {
             self.derived.insert("recovery_ibec_member".into(), json!(ibec_member));
             self.derived.insert("recovery_ibec_available".into(), json!(true));
 
-            // Keep the original Recovery cable/iTunes picture from this board's all_flash IMG3 set.
-            // Prefer the known 240px S5L8720 image, but accept a board-local recoverymode variant.
+            // The iBEC display loader needs a plaintext IMG3 resource. Decrypt only
+            // the board/build-matched RecoveryMode DATA using its catalog IV/key, then
+            // rebuild the container without the now-invalid KBAG/SHSH/CERT tags.
             let all_flash_names = ipsw.names()?;
             let exact_picture = "recoverymode.s5l8720x.img3";
             let picture_member = all_flash_names
@@ -730,8 +731,17 @@ impl Board for N72Board {
                 ))?;
             let picture_image = ipsw.read(&picture_member)?;
             img3::tags(&picture_image)?;
-            std::fs::write(c.file("recoverymode.img3"), &picture_image)?;
+            let picture_key = e.key_for_path(&picture_member)?;
+            let picture_iv = picture_key.iv.as_deref().and_then(crate::entry::from_hex)
+                .ok_or_else(|| Error::new(Code::KeyMissing, format!("{}: no IV for RecoveryMode", e.id)))?;
+            let picture_aes_key = crate::entry::from_hex(&picture_key.key)
+                .ok_or_else(|| Error::new(Code::KeyMissing, format!("{}: no key for RecoveryMode", e.id)))?;
+            let picture_plain = img3::decrypt(&picture_image, &picture_iv, &picture_aes_key, false)?;
+            let picture_unencrypted = img3::unencrypted_recovery(&picture_image, &picture_plain)?;
+            std::fs::write(c.file("recoverymode.img3"), &picture_unencrypted)?;
             self.derived.insert("recoverymode_member".into(), json!(picture_member));
+            self.derived.insert("recoverymode_encrypted_source".into(), json!(true));
+            self.derived.insert("recoverymode_unencrypted_bytes".into(), json!(picture_unencrypted.len()));
             self.derived.insert("recoverymode_available".into(), json!(true));
         }
         Ok(())

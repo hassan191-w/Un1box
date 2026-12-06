@@ -30,6 +30,17 @@ internal object RecoveryIbsSUpload {
         AppLog.i("N72 post-upload USB query (final): $after")
         requireDeviceIdentity(after, "Recovery", "0x1281")
         AppLog.i("N72 7E18 iBSS uploaded; in-process libirecovery confirmed CPID 0x8720, iPod2,1, Recovery mode.")
+
+        // iBSS is now running and has re-enumerated as Recovery. Upload the original
+        // signed iBEC IMG3 without the DFU finish notification, then ask iBSS to execute it.
+        val ibec = N72RecoveryFirmware.requireIbecAvailable(preparedBase)
+        val ibecResult = runCatching { nativeSendIbecAndGo(ibec.absolutePath, rpcSocket) }
+            .getOrElse { failure -> "ERROR: native iBEC upload threw ${failure.javaClass.simpleName}: ${failure.message}" }
+        runCatching { log.appendText(ibecResult + "\\n") }
+        check(ibecResult.startsWith("OK:")) {
+            "In-process libirecovery iBEC upload/execute failed. See ${log.absolutePath}.\\n$ibecResult"
+        }
+        AppLog.i("N72 iBEC upload and go command: $ibecResult")
     }
 
     private fun awaitMode(mode: String, seconds: Int, logQueries: Boolean = false): String {
@@ -67,4 +78,5 @@ internal object RecoveryIbsSUpload {
 
     private external fun nativeQuery(): String
     private external fun nativeSendFile(path: String, rpcSocket: String): String
+    private external fun nativeSendIbecAndGo(path: String, rpcSocket: String): String
 }

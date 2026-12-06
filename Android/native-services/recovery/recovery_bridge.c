@@ -582,7 +582,7 @@ static int parse_port(const char *value, uint16_t *port)
     return 0;
 }
 
-int main(int argc, char **argv)
+int urw_recovery_bridge_run(const char *rpc_path, const char *handoff_path, uint16_t requested)
 {
     struct bridge bridge;
     memset(&bridge, 0, sizeof(bridge));
@@ -590,9 +590,12 @@ int main(int argc, char **argv)
     bridge.rpc_listener = -1;
     bridge.guest_fd = -1;
     bridge.usb.fd = -1;
-    uint16_t requested_port = 0;
-    bool have_socket = false, have_handoff = false;
-    for (int i = 1; i < argc; i++) {
+    uint16_t requested_port = requested;
+    if (!rpc_path || !handoff_path || strlen(rpc_path) >= sizeof(bridge.rpc_path) || strlen(handoff_path) >= sizeof(bridge.handoff_path)) return 2;
+    strcpy(bridge.rpc_path, rpc_path);
+    strcpy(bridge.handoff_path, handoff_path);
+    running = 1;
+    
         if (!strcmp(argv[i], "--socket") && i + 1 < argc) {
             if (strlen(argv[++i]) >= sizeof(bridge.rpc_path))
                 return 2;
@@ -666,4 +669,23 @@ int main(int argc, char **argv)
         unlink(bridge.rpc_path);
     pthread_mutex_destroy(&bridge.lock);
     return 0;
+}
+
+void urw_recovery_bridge_stop(void)
+{
+    running = 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *rpc_path = NULL, *handoff_path = NULL;
+    uint16_t port = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--socket") && i + 1 < argc) rpc_path = argv[++i];
+        else if (!strcmp(argv[i], "--usbmuxd") && i + 1 < argc) handoff_path = argv[++i];
+        else if (!strcmp(argv[i], "--port") && i + 1 < argc) { if (parse_port(argv[++i], &port)) return 2; }
+        else return 2;
+    }
+    if (!rpc_path || !handoff_path) return 2;
+    return urw_recovery_bridge_run(rpc_path, handoff_path, port);
 }

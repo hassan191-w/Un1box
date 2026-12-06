@@ -544,7 +544,7 @@ impl Board for N72Board {
     fn shipped(&self) -> Vec<String> {
         let mut v = vec!["nor.bin".to_string(), "gid-blobs.bin".to_string()];
         if self.major >= 3 {
-            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into(), "iBSS.recovery.img3".into()]);
+            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into(), "iBSS.recovery.img3".into(), "iBEC.recovery.img3".into()]);
         }
         v
     }
@@ -691,6 +691,25 @@ impl Board for N72Board {
             std::fs::write(c.file("iBSS.recovery.img3"), &recovery_image)?;
             self.derived.insert("recovery_ibss_member".into(), json!(recovery_member));
             self.derived.insert("recovery_ibss_available".into(), json!(true));
+
+            // Retain the original board-matched iBEC IMG3 too. This is the next signed
+            // boot stage after iBSS has enumerated as Recovery; never substitute iBEC.bin,
+            // which is only the decrypted DATA payload used by the emulator's normal boot.
+            let ibec_member = components
+                .get("iBEC")
+                .ok_or_else(|| crate::unsupported!("{}: the IPSW manifest has no iBEC component", e.id))?;
+            let ibec_name = ibec_member.rsplit('/').next().unwrap_or(ibec_member);
+            if !ibec_name.starts_with("iBEC.n72ap.") {
+                return Err(crate::unsupported!(
+                    "{}: refusing Recovery iBEC for unexpected board/component {}",
+                    e.id, ibec_member
+                ));
+            }
+            let ibec_image = ipsw.read(ibec_member)?;
+            img3::tags(&ibec_image)?;
+            std::fs::write(c.file("iBEC.recovery.img3"), &ibec_image)?;
+            self.derived.insert("recovery_ibec_member".into(), json!(ibec_member));
+            self.derived.insert("recovery_ibec_available".into(), json!(true));
         }
         Ok(())
     }
@@ -799,6 +818,7 @@ impl Board for N72Board {
                 "ibss": if self.major >= 3 { optional_file_record(c, "iBSS.bin")? } else { Value::Null },
                 "ibec": if self.major >= 3 { optional_file_record(c, "iBEC.bin")? } else { Value::Null },
                 "recovery_ibss": if self.major >= 3 { optional_file_record(c, "iBSS.recovery.img3")? } else { Value::Null },
+                "recovery_ibec": if self.major >= 3 { optional_file_record(c, "iBEC.recovery.img3")? } else { Value::Null },
                 "gid_blobs": file_record(c, "gid-blobs.bin")?,
             },
             "derived": Value::Object(self.derived.clone()),

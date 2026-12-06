@@ -9,7 +9,7 @@ internal object RecoveryIbsSUpload {
     private const val UPLOAD_TIMEOUT_SECONDS = 90L
 
     init {
-        System.loadLibrary("libirecovery_jni")
+        System.loadLibrary("irecovery_jni")
     }
 
     fun enterRecovery(context: Context, rpcSocket: String) {

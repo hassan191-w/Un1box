@@ -302,7 +302,7 @@ class EngineService : Service() {
                 error = try {
                     val rpc = recovery.rpcSocket
                         ?: throw IllegalStateException("The private Recovery RPC socket was not retained.")
-                    RecoveryIbsSUpload.enterRecovery(this@EngineService, rpc)
+                    RecoveryIbsSUpload.enterRecovery(this@EngineService, rpc, File(libraryRoot, "records/$recordId/base"))
                     ""
                 } catch (failure: Throwable) {
                     "DFU-to-Recovery transition failed: ${failure.message ?: failure.javaClass.simpleName}"

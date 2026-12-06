@@ -8,6 +8,7 @@ import java.io.FileInputStream
  * The decrypted iBSS.bin is a separate normal-boot payload and must not be sent to SecureROM.
  */
 internal object N72RecoveryFirmware {
+    // Build trigger: validate the retained N72 Recovery-stage firmware before device upload.
     private const val IMAGE_NAME = "iBSS.recovery.img3"
     private const val MAX_IMAGE_SIZE = 16L * 1024 * 1024
 

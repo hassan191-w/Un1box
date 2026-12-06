@@ -4,7 +4,7 @@ import android.content.Context
 import java.util.concurrent.TimeUnit
 import java.io.File
 
-/** Uses the pinned libirecovery implementation through JNI; no helper process or physical USB fallback. */
+/** Queries through JNI and uploads through the pinned upstream irecovery CLI over the private QEMU-only socket. */
 internal object RecoveryIbsSUpload {
     private const val QUERY_TIMEOUT_SECONDS = 4L
     private const val UPLOAD_TIMEOUT_SECONDS = 90L

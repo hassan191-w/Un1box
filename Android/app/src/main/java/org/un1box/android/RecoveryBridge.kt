@@ -22,6 +22,7 @@ internal class RecoveryBridge(private val context: Context) {
 
     fun start(qemuSocket: String): String? {
         stop()
+        if (worker?.isAlive == true) return "The previous in-process Recovery transport is still shutting down; retry after it exits."
         if (qemuSocket.isBlank()) return "The existing usbmuxd QEMU socket is unavailable."
         val directory = File(runRoot, Process.myPid().toString())
         val rpc = File(directory, "irecovery.sock")
@@ -84,8 +85,8 @@ internal class RecoveryBridge(private val context: Context) {
         val thread = worker
         if (thread != null) {
             runCatching { nativeStop() }
-            runCatching { thread.join(1500) }
-            worker = null
+            runCatching { thread.join(3000) }
+            if (!thread.isAlive) worker = null
         }
     }
 

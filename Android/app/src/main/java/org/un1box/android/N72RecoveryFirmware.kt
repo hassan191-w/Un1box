@@ -5,6 +5,8 @@ import android.system.Os
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -81,10 +83,17 @@ internal object N72RecoveryFirmware {
             check(total == EXPECTED_SIZE && sha1 == EXPECTED_SHA1) {
                 "Downloaded Recovery iBSS is not the verified N72/7E18 image (size or SHA-1 mismatch)"
             }
-            Os.rename(temporary.absolutePath, target.absolutePath)
-            check(target.isFile && target.length() == EXPECTED_SIZE && sha1(target) == EXPECTED_SHA1) {
-                "Published N72 Recovery iBSS failed verification"
+            logFirstBytes(temporary, "downloaded")
+            if (isZip(temporary)) {
+                AppLog.i("[recovery-firmware] Download is ZIP; extracting verified IMG3 entry.")
+                extractImg3FromZip(temporary, target)
+            } else {
+                Os.rename(temporary.absolutePath, target.absolutePath)
+                check(target.isFile && target.length() == EXPECTED_SIZE && sha1(target) == EXPECTED_SHA1) {
+                    "Published N72 Recovery iBSS failed verification"
+                }
             }
+            logFirstBytes(target, "staged")
             return target
         } finally {
             connection?.disconnect()
@@ -94,14 +103,91 @@ internal object N72RecoveryFirmware {
 
     fun requireAvailable(context: Context): File {
         val file = imageFile(context)
-        check(file.isFile && file.length() == EXPECTED_SIZE) {
+        check(file.isFile) {
             "The verified N72/7E18 Recovery iBSS has not been retained yet. Connect to the internet and retry Recovery."
         }
-        check(sha1(file) == EXPECTED_SHA1) {
-            "The retained N72 Recovery iBSS failed its SHA-1 check; retry Recovery to download it again."
+        logFirstBytes(file, "retained")
+        if (isZip(file)) {
+            check(file.length() == EXPECTED_SIZE && sha1(file) == EXPECTED_SHA1) {
+                "The retained N72 Recovery ZIP failed its size or SHA-1 check; retry Recovery to download it again."
+            }
+            AppLog.i("[recovery-firmware] Retained file is the verified ZIP; extracting IMG3 in place.")
+            extractImg3FromZip(file, file)
+        } else if (file.length() == EXPECTED_SIZE) {
+            check(sha1(file) == EXPECTED_SHA1) {
+                "The retained N72 Recovery iBSS failed its SHA-1 check; retry Recovery to download it again."
+            }
         }
+        check(file.length() >= 4 && hasImg3Header(file)) {
+            "The retained N72 Recovery file is neither the verified ZIP nor an IMG3 image."
+        }
+        logFirstBytes(file, "ready")
         logImg3Structure(file)
         return file
+    }
+
+    private fun logFirstBytes(file: File, label: String) {
+        val bytes = ByteArray(16)
+        val count = FileInputStream(file).use { it.read(bytes) }.coerceAtLeast(0)
+        val hex = bytes.take(count).joinToString(" ") { "%02X".format(it) }
+        AppLog.i("[recovery-firmware] $label first ${count} bytes (hex): $hex")
+    }
+
+    private fun isZip(file: File): Boolean {
+        if (file.length() < 4) return false
+        val signature = ByteArray(4)
+        FileInputStream(file).use { input -> if (input.read(signature) != 4) return false }
+        return signature.contentEquals(byteArrayOf(0x50, 0x4b, 0x03, 0x04))
+    }
+
+    private fun hasImg3Header(file: File): Boolean {
+        if (file.length() < 4) return false
+        val header = ByteArray(4)
+        FileInputStream(file).use { input -> if (input.read(header) != 4) return false }
+        return header.contentEquals(byteArrayOf(0x49, 0x6d, 0x67, 0x33))
+    }
+
+    private fun extractImg3FromZip(archive: File, destination: File) {
+        val outputTemp = File.createTempFile("n72-img3-", ".tmp", destination.parentFile)
+        var found = false
+        try {
+            ZipInputStream(FileInputStream(archive)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    AppLog.i("[recovery-firmware] ZIP entry: ${entry.name}")
+                    if (!entry.isDirectory && !found) {
+                        val candidate = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            check(total <= 16 * 1024 * 1024) {
+                                "ZIP entry is too large to be a valid N72 iBSS image"
+                            }
+                            candidate.write(buffer, 0, count)
+                        }
+                        val bytes = candidate.toByteArray()
+                        if (bytes.size >= 4 && bytes.copyOfRange(0, 4)
+                                .contentEquals(byteArrayOf(0x49, 0x6d, 0x67, 0x33))) {
+                            FileOutputStream(outputTemp).use { output ->
+                                output.write(bytes)
+                                output.fd.sync()
+                            }
+                            found = true
+                            AppLog.i("[recovery-firmware] Selected IMG3 entry: ${entry.name}, bytes=${bytes.size}")
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            check(found) { "Verified Recovery ZIP contains no entry beginning with the IMG3 header" }
+            Os.rename(outputTemp.absolutePath, destination.absolutePath)
+            check(hasImg3Header(destination)) { "Extracted N72 iBSS failed IMG3 header verification" }
+        } finally {
+            outputTemp.delete()
+        }
     }
 
     /**

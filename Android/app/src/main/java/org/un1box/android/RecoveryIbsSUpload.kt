@@ -79,5 +79,4 @@ internal object RecoveryIbsSUpload {
     }
 
     private external fun nativeQuery(): String
-    private external fun nativeUpload(path: String): Int
 }

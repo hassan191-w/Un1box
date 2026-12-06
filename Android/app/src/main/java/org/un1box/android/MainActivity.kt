@@ -640,7 +640,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             error = "Automatic Recovery requires the selected iPod touch 2G with iOS 3.1.3 (7E18)."
             return
         }
-        val available = runCatching { N72RecoveryFirmware.requireAvailable(preparedBase) }
+        val available = runCatching {
+            N72RecoveryFirmware.requireAvailable(preparedBase)
+            N72RecoveryFirmware.requireIbecAvailable(preparedBase)
+            N72RecoveryFirmware.requireRecoveryPicture(preparedBase)
+        }
         if (available.isFailure) {
             error = "Recovery iBSS is missing from this prepared device. Re-prepare it from iPod2,1_3.1.3_7E18_Restore.ipsw. " +
                 (available.exceptionOrNull()?.message ?: "")

@@ -124,7 +124,7 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                         Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
                         DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("Enter Recovery (iOS 3.1.3)") },
+                                text = { Text("Enter Recovery (iPod touch 2G)") },
                                 onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
                                 modifier = Modifier.testTag("boot_recovery")
                             )

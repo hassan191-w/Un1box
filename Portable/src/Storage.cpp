@@ -1803,17 +1803,27 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         const bool nor = lt::fs::is_regular_file(d->base / "nor.bin");
         std::string nor_input = (d->base / "nor.bin").string();
         std::string nor_writable = (d->state / "nor.bin").string();
-        if (n72 && boot_mode != "normal") {
-            // Match the proven N72 SecureROM DFU setup: preserve NOR's superblock,
-            // SysCfg and NVRAM, but blank the LLB/iBoot image area. Give QEMU a
-            // separate writable copy so this boot-mode run cannot mutate normal state.
+        if (n72 && boot_mode == "dfu") {
+            // DFU must enter SecureROM: preserve the NOR metadata but blank LLB/iBoot.
             std::string blanked_nor = lt::read_file(d->base / "nor.bin");
             lt::require(lt::prepare_n72_secure_rom_nor(blanked_nor),
-                        "N72 NOR image is too small for the SecureROM boot-mode layout");
+                        "N72 NOR image is too small for the SecureROM DFU layout");
             const auto boot_nor = d->state / "boot-mode-nor.bin";
             const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
             lt::atomic_write(boot_nor, blanked_nor);
             lt::atomic_write(boot_nor_rw, blanked_nor);
+            nor_input = boot_nor.string();
+            nor_writable = boot_nor_rw.string();
+        } else if (n72 && boot_mode == "recovery") {
+            // Recovery boots the same decrypted iBoot.bin as normal startup, but
+            // uses an isolated full NOR copy with auto-boot disabled.
+            std::string recovery_nor = lt::read_file(d->base / "nor.bin");
+            lt::require(prepare_n72_recovery_nor(recovery_nor),
+                        "N72 Recovery NOR has no valid NVRAM auto-boot=true entry");
+            const auto boot_nor = d->state / "boot-mode-nor.bin";
+            const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
+            lt::atomic_write(boot_nor, recovery_nor);
+            lt::atomic_write(boot_nor_rw, recovery_nor);
             nor_input = boot_nor.string();
             nor_writable = boot_nor_rw.string();
         }

@@ -587,12 +587,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun bootMode(mode: String) {
         if (mode != "recovery") { startGuest(bootMode = mode); return }
         val device = selected
-        if (device == null || device.board != "n72ap" || device.build !in setOf("7E18", "8C148")) {
-            error = "Automatic Recovery currently supports iPod touch 2G firmware 3.1.3 (7E18) and 4.2.1 (8C148)."
+        val supported = device != null && (
+            (device.board == "n72ap" && device.build in setOf("7E18", "8C148")) ||
+            (device.board == "k48ap" && device.build == "9B206")
+        )
+        if (!supported) {
+            error = "Automatic Recovery supports N72 (7E18/8C148) and iPad 1 K48 (9B206) only."
             return
         }
-        // Direct-iBoot Recovery uses the prepared full NOR and iBoot.bin. It does not
-        // upload the legacy iBSS/iBEC/recovery-picture assets.
+        // N72 uses its direct-iBoot route; K48 uses the native iBoot + dual-bank NOR route.
         startGuest(bootMode = mode)
     }
     override fun refreshRecoveryTools() {

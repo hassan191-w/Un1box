@@ -289,7 +289,9 @@ class EngineService : Service() {
             cameraWanted = false
             cameraError = ""
             android.system.Os.setenv("IT_CAMERA", if (cameraWanted) "1" else "0", true)
-            error = if (bootMode == "normal" && coldRecovery) {
+            error = if (bootMode == "recovery") {
+                Native.startRecovery(libraryRoot, recordId, headphones)
+            } else if (bootMode == "normal" && coldRecovery) {
                 Native.recoverStart(libraryRoot, recordId, headphones)
             } else {
                 // Pass the selected mode as a JNI argument. The native start path sets

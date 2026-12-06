@@ -15,6 +15,7 @@ internal object N72RecoveryFirmware {
     fun imageFile(preparedBase: File): File = File(preparedBase, IMAGE_NAME)
 
     fun requireIbecAvailable(preparedBase: File): File = requireImg3(preparedBase, "iBEC.recovery.img3", "iBEC")
+    fun requireRecoveryPicture(preparedBase: File): File = requireImg3(preparedBase, "recoverymode.img3", "Recovery picture")
 
     private fun requireImg3(preparedBase: File, name: String, stage: String): File {
         val file = File(preparedBase, name)

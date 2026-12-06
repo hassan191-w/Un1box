@@ -246,7 +246,10 @@ class EngineService : Service() {
             // Validate the retained, signed iBSS before consuming the one-shot guest worker.
             if (bootMode == "recovery") {
                 try {
-                    N72RecoveryFirmware.requireAvailable(File(libraryRoot, "records/$recordId/base"))
+                    val preparedBase = File(libraryRoot, "records/$recordId/base")
+                    N72RecoveryFirmware.requireAvailable(preparedBase)
+                    N72RecoveryFirmware.requireIbecAvailable(preparedBase)
+                    N72RecoveryFirmware.requireRecoveryPicture(preparedBase)
                 } catch (failure: Throwable) {
                     return Bundle().apply {
                         putString("state", "failed")

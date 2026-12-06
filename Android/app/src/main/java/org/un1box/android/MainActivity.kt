@@ -587,24 +587,12 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun bootMode(mode: String) {
         if (mode != "recovery") { startGuest(bootMode = mode); return }
         val device = selected
-        val selectedRecord = records.firstOrNull { it.getBoolean("selected") }
-        val preparedBase = selectedRecord?.getString("id")?.let {
-            File(filesDir, "library/records/$it/base")
-        }
-        if (device == null || device.board != "n72ap" || device.build != "7E18" || preparedBase == null) {
-            error = "Automatic Recovery requires the selected iPod touch 2G with iOS 3.1.3 (7E18)."
+        if (device == null || device.board != "n72ap" || device.build !in setOf("7E18", "8C148")) {
+            error = "Automatic Recovery currently supports iPod touch 2G firmware 3.1.3 (7E18) and 4.2.1 (8C148)."
             return
         }
-        val available = runCatching {
-            N72RecoveryFirmware.requireAvailable(preparedBase)
-            N72RecoveryFirmware.requireIbecAvailable(preparedBase)
-            N72RecoveryFirmware.requireRecoveryPicture(preparedBase)
-        }
-        if (available.isFailure) {
-            error = "Recovery iBSS is missing from this prepared device. Re-prepare it from iPod2,1_3.1.3_7E18_Restore.ipsw. " +
-                (available.exceptionOrNull()?.message ?: "")
-            return
-        }
+        // Direct-iBoot Recovery uses the prepared full NOR and iBoot.bin. It does not
+        // upload the legacy iBSS/iBEC/recovery-picture assets.
         startGuest(bootMode = mode)
     }
     override fun refreshRecoveryTools() {

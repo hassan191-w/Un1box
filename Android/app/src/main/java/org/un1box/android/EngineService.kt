@@ -109,6 +109,20 @@ class EngineService : Service() {
         override fun setPresentVisible(visible: Boolean) = Native.setPresentVisible(visible)
         override fun setMicrophone(enabled: Boolean) { microphoneWanted = enabled }
         override fun setVibration(enabled: Boolean) { vibration = enabled }
+        override fun recoveryQuery(): String {
+            val socket = recovery.rpcSocket ?: return "ERROR: Recovery transport is not active. Start the N72 DFU/Recovery session first."
+            return RecoveryIbsSUpload.queryDevice(socket)
+        }
+        override fun recoveryCommand(command: String): String {
+            val socket = recovery.rpcSocket ?: return "ERROR: Recovery transport is not active."
+            return runCatching { RecoveryIbsSUpload.runRecoveryCommand(command, socket) }
+                .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+        }
+        override fun recoverySendFile(path: String): String {
+            val socket = recovery.rpcSocket ?: return "ERROR: Recovery transport is not active."
+            return runCatching { RecoveryIbsSUpload.sendCustomRecoveryFile(path, socket) }
+                .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+        }
         override fun holdStorageSync(hold: Boolean) {
             synchronized(this) { if (hold != storageSyncHeld) { storageSyncHeld = hold; Native.holdStorageSync(hold) } }
         }

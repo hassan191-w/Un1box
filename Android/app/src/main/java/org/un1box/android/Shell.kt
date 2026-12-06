@@ -237,7 +237,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                     enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy,
                     modifier = Modifier.fillMaxWidth()) { Text("Send .img3 / .bin") }
                 OutlinedTextField(
-                    value = command, onValueChange = { if (it.length <= 512 && '\\n' !in it && '\\r' !in it) command = it },
+                    value = command, onValueChange = { if (it.length <= 512 && '\n' !in it && '\r' !in it) command = it },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("iBoot Console") }
                 )

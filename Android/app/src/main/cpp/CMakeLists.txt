@@ -15,7 +15,13 @@ else()
     set(LIGHTTOUCH_ENABLE_DEBUG_QMP OFF CACHE BOOL "" FORCE)
 endif()
 add_subdirectory("${LT_PORTABLE_DIR}" "${CMAKE_BINARY_DIR}/portable")
-add_library(un1box_jni SHARED un1box_jni.cpp)
+add_library(un1box_jni SHARED
+    un1box_jni.cpp
+    recovery_bridge_jni.cpp
+    ../../../../native-services/recovery/recovery_bridge.c
+    ../../../../native-services/recovery/recovery_tcpusb.c
+)
+target_include_directories(un1box_jni PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native-services/recovery")
 # Optimize all shared runtime/storage/SHA-256 sources and JNI glue in Debug
 # (which non-debuggable CI/release APKs also assemble via -Pdebuggable=false)
 # without replacing debug symbols/assertion flags or changing Release policy.

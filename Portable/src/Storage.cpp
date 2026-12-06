@@ -1805,14 +1805,22 @@ static bool prepare_k48_recovery_nor(std::string &nor) {
         const size_t end = bank + common_end;
         if (nor[end - 1] != '\0')
             return false;
-        const size_t on = nor.find("auto-boot=true", begin);
-        const size_t off = nor.find("auto-boot=false", begin);
+        auto find_variable = [&](const char *name) {
+            const size_t length = std::strlen(name);
+            const size_t found = nor.find(name, begin);
+            if (found == std::string::npos || found + length >= end ||
+                (found > begin && nor[found - 1] != '\0') || nor[found + length] != '\0')
+                return std::string::npos;
+            return found;
+        };
+        const size_t on = find_variable("auto-boot=true");
+        const size_t off = find_variable("auto-boot=false");
         size_t offset = std::string::npos;
         bool needs_patch = false;
-        if (on != std::string::npos && on + sizeof("auto-boot=true") - 1 <= end) {
+        if (on != std::string::npos) {
             offset = on;
             needs_patch = true;
-        } else if (off != std::string::npos && off + sizeof("auto-boot=false") - 1 <= end) {
+        } else if (off != std::string::npos) {
             offset = off;
         } else {
             return false;
@@ -1897,7 +1905,7 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
             lt::atomic_write(boot_nor_rw, recovery_nor);
             nor_input = boot_nor.string();
             nor_writable = boot_nor_rw.string();
-         else if (k48 && boot_mode == "recovery") {
+        } else if (k48 && boot_mode == "recovery") {
             // K48's native iBoot route reads the complete NOR. Both 8 KiB NVRAM
             // banks are validated and set to auto-boot=false in an isolated copy.
             std::string recovery_nor = lt::read_file(d->base / "nor.bin");

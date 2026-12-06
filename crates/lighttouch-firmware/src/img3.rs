@@ -88,8 +88,8 @@ pub fn unencrypted_recovery(d: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     // IMG3 may be embedded in a larger IPSW/member buffer. Trust the declared
     // container length only after checking that it is within the supplied bytes.
     let full = u32le(d, 4) as usize;
-    if full < 0x14 || full > d.len() || &d[16..20] != b"recm" {
-        return Err(crate::unsupported!("Recovery IMG3 has an invalid header or ident (expected recm)"));
+    if full < 0x14 || full > d.len() || &d[16..20] != b"mcer" {
+        return Err(crate::unsupported!("Recovery IMG3 has an invalid header or ident (expected little-endian recm (mcer))"));
     }
 
     let mut out = d[..0x14].to_vec();
@@ -260,7 +260,7 @@ mod tests {
         d.extend_from_slice(&0u32.to_le_bytes());
         d.extend_from_slice(&0u32.to_le_bytes());
         d.extend_from_slice(&0u32.to_le_bytes());
-        d.extend_from_slice(b"recm");
+        d.extend_from_slice(b"mcer");
         d.extend_from_slice(&tag(b"EPYT", b"recm"));
         d.extend_from_slice(&tag(b"KBAG", &[1; 40]));
         d.extend_from_slice(&tag(b"ATAD", &[2; 16]));
@@ -280,7 +280,7 @@ mod tests {
         assert!(!parsed.contains_key("SHSH"));
         assert!(!parsed.contains_key("CERT"));
         assert_eq!(payload(&rebuilt).unwrap(), plain);
-        assert_eq!(&rebuilt[16..20], b"recm");
+        assert_eq!(&rebuilt[16..20], b"mcer");
         assert_eq!(u32le(&rebuilt, 4) as usize, rebuilt.len());
         assert_eq!(u32le(&rebuilt, 8) as usize, rebuilt.len() - 0x14);
         assert_eq!(u32le(&rebuilt, 12), 0);

@@ -128,11 +128,13 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                                 onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
                                 modifier = Modifier.testTag("boot_recovery")
                             )
-                            DropdownMenuItem(
-                                text = { Text("Enter DFU") },
-                                onClick = { bootMenuExpanded = false; host.bootMode("dfu") },
-                                modifier = Modifier.testTag("boot_dfu")
-                            )
+                            if (device?.board == "n72ap") {
+                                DropdownMenuItem(
+                                    text = { Text("Enter DFU") },
+                                    onClick = { bootMenuExpanded = false; host.bootMode("dfu") },
+                                    modifier = Modifier.testTag("boot_dfu")
+                                )
+                            }
                         }
                     }
                 }

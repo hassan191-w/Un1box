@@ -61,6 +61,7 @@ on:
       - "Android/native-services/recovery/irecovery_jni.c"
       - "Android/native-services/recovery/recovery_bridge.c"
       - "Android/app/src/main/java/org/un1box/android/**"
+      - "Android/app/src/test/**"
       - "crates/lighttouch-firmware/src/n72_recipe.rs"
       - "crates/lighttouch-firmware/src/n72nor.rs"
       - "Portable/src/Storage.cpp"

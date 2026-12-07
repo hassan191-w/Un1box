@@ -43,7 +43,6 @@ class RecoveryDeviceIdentityTest {
     @Test fun anIdentityWithoutRecoveryModeIsNotReportedAsRecovery() {
         assertNull(identifyN81RecoveryDevice("n81ap", "10B500", n81Recovery.replace("MODE: Recovery", "MODE: Normal")))
     }
-}
 
     private val n18Recovery = """
         MODE: Recovery
@@ -80,3 +79,4 @@ class RecoveryDeviceIdentityTest {
         assertTrue(BootModePolicy.supportsRecovery("n72ap", "7E18"))
         assertTrue(BootModePolicy.supportsDfu("n72ap", "7E18"))
     }
+}

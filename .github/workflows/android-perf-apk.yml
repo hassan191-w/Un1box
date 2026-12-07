@@ -56,6 +56,8 @@ on:
     branches: [fix/inprocess-irecovery-upload]
     paths:
       - "Android/native-services/recovery/irecovery_transport.inc"
+      - "Android/native-services/recovery/**"
+      - "Android/packaging/build-mobile-android.py"
       - "Android/native-services/recovery/irecovery_jni.c"
       - "Android/native-services/recovery/recovery_bridge.c"
       - "Android/app/src/main/java/org/un1box/android/**"

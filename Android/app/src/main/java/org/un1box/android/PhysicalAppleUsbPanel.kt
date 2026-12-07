@@ -59,7 +59,7 @@ internal fun PhysicalAppleUsbPanel() {
                 refresh()
             }
         }
-        val filter = IntentFilter(permissionAction)
+        val filter = IntentFilter(permissionAction).apply {\n            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)\n            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)\n        }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {

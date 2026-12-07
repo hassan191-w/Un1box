@@ -235,9 +235,9 @@ class EngineService : Service() {
             val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
             val board = row?.getOrNull(2)
             val build = row?.getOrNull(3)
-            val n72Recovery = board == "n72ap" && build in setOf("7E18", "8C148")
+            val n72Recovery = BootModePolicy.supportsDfu(board, build)
             val k48Recovery = board == "k48ap" && build == "9B206"
-            if (bootMode == "recovery" && !n72Recovery && !k48Recovery) {
+            if (bootMode == "recovery" && !BootModePolicy.supportsRecovery(board, build)) {
                 val reason = if (board == "n18ap" || board == "n81ap") {
                     "This firmware uses the kboot direct-kernel route. The current qemu-ios machine does not start its BootROM/iBoot USB Recovery chain, so iBSS/iBEC files in the IPSW cannot be used as a Recovery handoff yet."
                 } else {

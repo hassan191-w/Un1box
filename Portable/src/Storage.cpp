@@ -1867,7 +1867,7 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         lt::require(boot_mode == "normal" || boot_mode == "recovery" || boot_mode == "dfu",
                     "IT_BOOT_MODE must be normal, recovery or dfu");
         lt::require(lt::boot_mode_supported(board, route.strategy, boot_mode),
-                    "Recovery is supported for N72 and K48 iBoot firmware; DFU remains N72-only",
+                    "Recovery is supported for N72 and K48 iBoot firmware; N18/N81 KBoot do not expose it, and DFU remains N72-only",
                     LT_UNSUPPORTED);
         // The iPhone 5 (Light Touch for Mac's BootRecipe.iPhone5): no die-id option, its Wi-Fi a USB
         // HSIC device given the identity's MAC, its modem's IMEI a -global, and multi-threaded TCG for its two cores.

@@ -52,7 +52,9 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         identifyN81RecoveryDevice(it.board, it.build, recoveryInfoState) != null
     } == true
     override val recoveryToolsAvailable: Boolean get() = status in listOf("starting", "running", "paused") &&
-        (recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery") || recoveryDiagnosticOnly)
+        if (selected?.let { BootModePolicy.isN81RecoveryDiagnostic(it.board, it.build) } == true)
+            recoveryDiagnosticOnly
+        else recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery")
     override val recoveryToolsInRecovery: Boolean get() = !recoveryDiagnosticOnly &&
         status in listOf("starting", "running", "paused") && recoveryInfoState.contains("MODE: Recovery")
     private val recoveryQueryBusy = java.util.concurrent.atomic.AtomicBoolean(false)

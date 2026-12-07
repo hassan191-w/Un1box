@@ -50,6 +50,10 @@ struct bridge {
 };
 
 static volatile sig_atomic_t running = 1;
+/* The RPC loop serves one client at a time. Keep its descriptor visible so
+ * nativeStop() can interrupt a blocked request instead of waiting 30 seconds. */
+static pthread_mutex_t active_client_lock = PTHREAD_MUTEX_INITIALIZER;
+static int active_client_fd = -1;
 
 static void stop_signal(int signal_number)
 {
@@ -648,7 +652,14 @@ int urw_recovery_bridge_run(const char *rpc_path, const char *handoff_path, uint
             break;
         }
         set_cloexec(client);
+        pthread_mutex_lock(&active_client_lock);
+        active_client_fd = client;
+        pthread_mutex_unlock(&active_client_lock);
         serve_rpc_client(&bridge, client);
+        pthread_mutex_lock(&active_client_lock);
+        if (active_client_fd == client)
+            active_client_fd = -1;
+        pthread_mutex_unlock(&active_client_lock);
         close(client);
     }
 
@@ -666,6 +677,10 @@ int urw_recovery_bridge_run(const char *rpc_path, const char *handoff_path, uint
 void urw_recovery_bridge_stop(void)
 {
     running = 0;
+    pthread_mutex_lock(&active_client_lock);
+    if (active_client_fd >= 0)
+        (void)shutdown(active_client_fd, SHUT_RDWR);
+    pthread_mutex_unlock(&active_client_lock);
 }
 
 int main(int argc, char **argv)

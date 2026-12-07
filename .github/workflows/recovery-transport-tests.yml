@@ -1,8 +1,9 @@
 name: Recovery transport tests
 
 on:
+  workflow_dispatch:
   push:
-    branches: [recovery-android-transport-research]
+    branches: [fix/inprocess-irecovery-upload, recovery-android-transport-research]
     paths:
       - "Android/native-services/recovery/**"
       - "Android/packaging/build-mobile-android.py"

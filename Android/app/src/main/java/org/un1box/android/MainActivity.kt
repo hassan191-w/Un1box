@@ -48,10 +48,13 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override val recoveryOutput: String get() = recoveryOutputState
     override var recoveryToolsBusy by mutableStateOf(false)
         private set
+    override val recoveryDiagnosticOnly: Boolean get() = selected?.let {
+        identifyN81RecoveryDevice(it.board, it.build, recoveryInfoState) != null
+    } == true
     override val recoveryToolsAvailable: Boolean get() = status in listOf("starting", "running", "paused") &&
-        (recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery"))
-    override val recoveryToolsInRecovery: Boolean get() = status in listOf("starting", "running", "paused") &&
-        recoveryInfoState.contains("MODE: Recovery")
+        (recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery") || recoveryDiagnosticOnly)
+    override val recoveryToolsInRecovery: Boolean get() = !recoveryDiagnosticOnly &&
+        status in listOf("starting", "running", "paused") && recoveryInfoState.contains("MODE: Recovery")
     private val recoveryQueryBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     // Each change of the guest's state, and each error and notice the user sees, goes into the app log (docs/LOGS.md).
     override var status: String
@@ -590,8 +593,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             error = "Select a prepared device before choosing Recovery or DFU."
             return
         }
-        val n72 = device.board == "n72ap" && device.build in setOf("7E18", "8C148")
-        val k48 = device.board == "k48ap" && device.build == "9B206"
+        val n72 = BootModePolicy.supportsDfu(device.board, device.build)
+        val recoverySupported = BootModePolicy.supportsRecovery(device.board, device.build)
         when (mode) {
             "dfu" -> {
                 if (!n72) {
@@ -600,7 +603,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 }
             }
             "recovery" -> {
-                if (!n72 && !k48) {
+                if (!recoverySupported) {
                     error = "Recovery boot supports iPod touch 2G N72 (7E18/8C148) and iPad 1 K48 (9B206) only."
                     return
                 }

@@ -25,6 +25,13 @@ A firmware is **Tested** in the Android app (`testedFirmwares` in `FirmwareCatal
 The iPod touch 1G and the original iPhone (`n45ap`, `m68ap`) show **Doesn't start yet** whatever the catalog calls
 them (`doesntStartBoards` in `FirmwareCatalog.kt`): after preparation the S5L8900's iBoot never boots the kernel and
 the screen stays white. That is upstream LightTouch's finding, rechecked on 2026-11-01; Un1box has not run them itself.
+## Requested iPod touch firmware
+
+The catalog contains the requested iPod touch 3G iOS 5.1.1 (`n18ap-9B206`) and iPod touch 4G
+iOS 6.1.3 (`n81ap-10B329`) and 6.1.6 (`n81ap-10B500`). The 4G 6.1.3 beta build
+(`n81ap-10B318`) is also listed. Catalog availability is not a boot result: 3G 5.1.1 and 4G
+6.1.3 remain Experimental (the beta remains Untested). The 4G 6.1.6 is the currently recorded
+clean compatibility run on both Linux and Android.
 
 ## Running
 

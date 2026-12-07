@@ -27,7 +27,8 @@ internal data class PhysicalAppleUsbDevice(
 
 internal object PhysicalAppleUsb {
     const val APPLE_VENDOR_ID = 0x05AC
-\n    internal fun isAppleVendor(vendorId: Int): Boolean = vendorId == APPLE_VENDOR_ID
+
+    internal fun isAppleVendor(vendorId: Int): Boolean = vendorId == APPLE_VENDOR_ID
 
     /** Lists actual USB-host devices attached to this Android phone. No guest/emulator devices. */
     fun scan(context: Context): List<PhysicalAppleUsbDevice> {

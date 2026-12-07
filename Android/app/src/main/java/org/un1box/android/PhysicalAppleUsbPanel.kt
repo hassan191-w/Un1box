@@ -49,14 +49,25 @@ internal fun PhysicalAppleUsbPanel() {
     DisposableEffect(context, permissionAction) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiveContext: Context, intent: Intent) {
-                if (intent.action != permissionAction) return
-                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                permissionMessage = if (granted) {
-                    "USB access granted. Device is detected; its iOS mode is not yet verified."
-                } else {
-                    "USB access was not granted."
+                when (intent.action) {
+                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                        permissionMessage = "Apple USB device connected. Check the device below."
+                        refresh()
+                    }
+                    UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                        permissionMessage = "USB device disconnected."
+                        refresh()
+                    }
+                    permissionAction -> {
+                        val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                        permissionMessage = if (granted) {
+                            "USB access granted. Device is detected; its iOS mode is not yet verified."
+                        } else {
+                            "USB access was not granted."
+                        }
+                        refresh()
+                    }
                 }
-                refresh()
             }
         }
         val filter = IntentFilter(permissionAction).apply {\n            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)\n            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)\n        }

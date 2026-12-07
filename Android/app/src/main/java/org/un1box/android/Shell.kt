@@ -56,6 +56,7 @@ interface GuestHost {
     val recoveryToolsBusy: Boolean
     val recoveryToolsAvailable: Boolean
     val recoveryToolsInRecovery: Boolean
+    val recoveryDiagnosticOnly: Boolean
     fun refreshRecoveryTools()
     fun exitRecovery()
     fun rebootRecovery()
@@ -215,6 +216,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
     var selectedTab by remember { mutableIntStateOf(0) }
     var command by remember { mutableStateOf("printenv") }
     var consoleHistory by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(host.recoveryDiagnosticOnly) { if (host.recoveryDiagnosticOnly) selectedTab = 0 }
     LaunchedEffect(host.recoveryOutput) {
         if (host.recoveryOutput.isNotBlank() && consoleHistory.lastOrNull() != host.recoveryOutput) {
             consoleHistory = (consoleHistory + host.recoveryOutput).takeLast(60)
@@ -268,7 +270,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             style = MaterialTheme.typography.labelSmall)
                     }
                     TabRow(selectedTabIndex = selectedTab, containerColor = Color(0xFFEAF3FC), contentColor = deepBlue) {
-                        listOf("iDevice", "Toolbox", "Console").forEachIndexed { index, label ->
+                        (if (host.recoveryDiagnosticOnly) listOf("iDevice") else listOf("iDevice", "Toolbox", "Console")).forEachIndexed { index, label ->
                             Tab(selected = selectedTab == index, onClick = { selectedTab = index },
                                 text = { Text(label, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal) })
                         }
@@ -295,6 +297,13 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             }
                             Spacer(Modifier.height(8.dp))
                             Text("Mode: $mode", color = deepBlue, fontWeight = FontWeight.SemiBold)
+                            if (host.recoveryDiagnosticOnly) {
+                                Spacer(Modifier.height(10.dp))
+                                Text("Read-only identification: iPod touch 4G · iOS 6.1.6",
+                                    color = deepBlue, fontWeight = FontWeight.SemiBold)
+                                Text("Recovery/DFU launch, console commands and file transfer are unavailable for this kboot-only model.",
+                                    color = Color(0xFF9A6500), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         1 -> {
                             Text("QUICK TOOLS", color = deepBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)

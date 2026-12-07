@@ -11,4 +11,10 @@ internal object BootModePolicy {
 
     fun isN81RecoveryDiagnostic(board: String?, build: String?): Boolean =
         board == "n81ap" && build == "10B500"
+
+    fun isN18RecoveryDiagnostic(board: String?, build: String?): Boolean =
+        board == "n18ap" && build == "9B206"
+
+    fun isRecoveryDiagnostic(board: String?, build: String?): Boolean =
+        isN81RecoveryDiagnostic(board, build) || isN18RecoveryDiagnostic(board, build)
 }

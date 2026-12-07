@@ -300,7 +300,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             Text("Mode: $mode", color = deepBlue, fontWeight = FontWeight.SemiBold)
                             if (host.recoveryDiagnosticOnly) {
                                 Spacer(Modifier.height(10.dp))
-                                Text("Read-only identification: iPod touch 4G · iOS 6.1.6",
+                                Text(if (host.selected?.board == "n18ap") "Read-only identification: iPod touch 3G · iOS 5.1.1" else "Read-only identification: iPod touch 4G · iOS 6.1.6",
                                     color = deepBlue, fontWeight = FontWeight.SemiBold)
                                 Text("Recovery/DFU launch, console commands and file transfer are unavailable for this kboot-only model.",
                                     color = Color(0xFF9A6500), style = MaterialTheme.typography.bodySmall)

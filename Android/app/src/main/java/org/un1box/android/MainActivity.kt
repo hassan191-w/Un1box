@@ -49,10 +49,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override var recoveryToolsBusy by mutableStateOf(false)
         private set
     override val recoveryDiagnosticOnly: Boolean get() = selected?.let {
-        identifyN81RecoveryDevice(it.board, it.build, recoveryInfoState) != null
+        identifyRecoveryDiagnosticDevice(it.board, it.build, recoveryInfoState) != null
     } == true
     override val recoveryToolsAvailable: Boolean get() = status in listOf("starting", "running", "paused") &&
-        if (selected?.let { BootModePolicy.isN81RecoveryDiagnostic(it.board, it.build) } == true)
+        if (selected?.let { BootModePolicy.isRecoveryDiagnostic(it.board, it.build) } == true)
             recoveryDiagnosticOnly
         else recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery")
     override val recoveryToolsInRecovery: Boolean get() = !recoveryDiagnosticOnly &&

@@ -20,6 +20,7 @@ internal class RecoveryBridge(private val context: Context) {
     @Volatile var tcpEndpoint: String? = null
         private set
 
+    @Synchronized
     fun start(qemuSocket: String): String? {
         stop()
         if (worker?.isAlive == true) return "The previous in-process Recovery transport is still shutting down; retry after it exits."
@@ -76,6 +77,7 @@ internal class RecoveryBridge(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun stop() {
         rpcSocket = null
         tcpEndpoint = null

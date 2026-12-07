@@ -216,6 +216,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
     var selectedTab by remember { mutableIntStateOf(0) }
     var command by remember { mutableStateOf("printenv") }
     var consoleHistory by remember { mutableStateOf(emptyList<String>()) }
+    var cydiaInfoOpen by remember { mutableStateOf(false) }
     LaunchedEffect(host.recoveryDiagnosticOnly) { if (host.recoveryDiagnosticOnly) selectedTab = 0 }
     LaunchedEffect(host.recoveryOutput) {
         if (host.recoveryOutput.isNotBlank() && consoleHistory.lastOrNull() != host.recoveryOutput) {
@@ -255,6 +256,18 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
             Text(if (connected) "Connected - $mode" else mode, color = Color(0xFF263238),
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
+    }
+    if (cydiaInfoOpen) {
+        AlertDialog(
+            onDismissRequest = { cydiaInfoOpen = false },
+            title = { Text("Cydia installer") },
+            text = {
+                Text("This is the standard Un1box build, which prepares clean firmware. The jailbreak build is required to prepare a Cydia-enabled restore image. The connected Recovery device has not been modified.")
+            },
+            confirmButton = {
+                TextButton(onClick = { cydiaInfoOpen = false }) { Text("OK") }
+            }
+        )
     }
     if (dialogOpen) {
         AlertDialog(
@@ -335,13 +348,22 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                                 enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy, modifier = Modifier.fillMaxWidth()) {
                                 Text("Send Payload / IMG3 (.img3 / .bin)")
                             }
-                            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()
-                                .testTag("physical_cydia_installer_unavailable")) {
-                                Text("Cydia — physical-device installer unavailable")
+                            OutlinedButton(
+                                onClick = { if (BuildConfig.JAILBREAK) host.openPreparation() else cydiaInfoOpen = true },
+                                enabled = host.recoveryToolsInRecovery && !host.recoveryToolsBusy && !host.recoveryDiagnosticOnly,
+                                modifier = Modifier.fillMaxWidth().testTag("physical_cydia_prepare_firmware")
+                            ) {
+                                Text(if (BuildConfig.JAILBREAK) "Cydia — prepare jailbreak firmware" else "Install Cydia")
                             }
-                            Text("Cydia package management currently targets the emulated guest. A verified N72 jailbreak and a physical-device package-install transport are not implemented, so this control stays disabled rather than reporting a false success.",
-                                style = MaterialTheme.typography.bodySmall, color = Color(0xFF9A6500),
-                                modifier = Modifier.padding(top = 6.dp))
+                            Text(
+                                if (BuildConfig.JAILBREAK)
+                                    "This jailbreak build can prepare a Cydia-enabled restore image. Preparation does not install it on the connected device; restore is a separate, data-erasing operation."
+                                else
+                                    "This standard build creates clean firmware. Cydia is available through the separate jailbreak build's firmware-preparation workflow.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF9A6500),
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                             Text("Firmware upload and NVRAM changes are enabled only in a verified Recovery session.",
                                 style = MaterialTheme.typography.bodySmall, color = Color(0xFF607D8B), modifier = Modifier.padding(top = 8.dp))
                         }

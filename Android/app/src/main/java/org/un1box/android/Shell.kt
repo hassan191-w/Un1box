@@ -225,6 +225,7 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
     val blue = Color(0xFF1E88E5)
     val deepBlue = Color(0xFF0D47A1)
     val terminal = Color(0xFF101418)
+    val activeTab = if (host.recoveryDiagnosticOnly) 0 else selectedTab
     val infoLines = host.recoveryInfo.lines().filter { it.isNotBlank() }
     val mode = when {
         host.recoveryInfo.contains("MODE: Recovery", ignoreCase = true) -> "Recovery Mode"
@@ -269,17 +270,17 @@ internal fun RecoveryToolsPanel(host: GuestHost, modifier: Modifier = Modifier) 
                             color = if (connected) Color(0xFFB9F6CA) else Color(0xFFFFE082),
                             style = MaterialTheme.typography.labelSmall)
                     }
-                    TabRow(selectedTabIndex = selectedTab, containerColor = Color(0xFFEAF3FC), contentColor = deepBlue) {
+                    TabRow(selectedTabIndex = activeTab, containerColor = Color(0xFFEAF3FC), contentColor = deepBlue) {
                         (if (host.recoveryDiagnosticOnly) listOf("iDevice") else listOf("iDevice", "Toolbox", "Console")).forEachIndexed { index, label ->
-                            Tab(selected = selectedTab == index, onClick = { selectedTab = index },
-                                text = { Text(label, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal) })
+                            Tab(selected = activeTab == index, onClick = { selectedTab = index },
+                                text = { Text(label, fontWeight = if (activeTab == index) FontWeight.Bold else FontWeight.Normal) })
                         }
                     }
                 }
             },
             text = {
                 Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState())) {
-                    when (selectedTab) {
+                    when (activeTab) {
                         0 -> {
                             Text("DEVICE INFORMATION", color = deepBlue, fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.labelMedium)

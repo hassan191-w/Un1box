@@ -12,6 +12,7 @@ int main() {
     assert(!boot_mode_supported("k48ap", "iboot", "dfu"));
     assert(!boot_mode_supported("n18ap", "kboot", "recovery"));
     assert(!boot_mode_supported("n18ap", "kboot", "dfu"));
+    assert(boot_mode_supported("n81ap", "kboot", "normal"));
     assert(!boot_mode_supported("n81ap", "kboot", "recovery"));
     assert(!boot_mode_supported("n81ap", "kboot", "dfu"));
     assert(!boot_mode_supported("n72ap", "iboot", "unknown"));

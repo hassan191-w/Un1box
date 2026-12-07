@@ -100,7 +100,7 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
     }
     LaunchedEffect(host.status, host.selected?.board) {
         if ((host.selected?.board in setOf("n72ap", "k48ap") ||
-                BootModePolicy.isN81RecoveryDiagnostic(host.selected?.board, host.selected?.build)) &&
+                BootModePolicy.isRecoveryDiagnostic(host.selected?.board, host.selected?.build)) &&
             host.status in listOf("starting", "running", "paused")) {
             while (true) { host.refreshRecoveryTools(); delay(2000) }
         }

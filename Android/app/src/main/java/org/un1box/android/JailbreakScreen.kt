@@ -229,6 +229,7 @@ internal fun JailbreakScreen(
 
     Ios6Page(Modifier.testTag("jailbreak").semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            PhysicalAppleUsbPanel()
             JailbreakHeader(
                 title = when (val shown = page) {
                     JailbreakPage.Lists -> list.label

@@ -6,6 +6,15 @@
 
 namespace lt {
 
+inline bool boot_mode_supported(const std::string &board, const std::string &strategy, const std::string &mode)
+{
+    if (mode == "normal")
+        return true;
+    if (board == "n72ap")
+        return mode == "recovery" || mode == "dfu";
+    return board == "k48ap" && strategy == "iboot" && mode == "recovery";
+}
+
 inline bool boot_mode_requires_ibss(const std::string &mode)
 {
     return mode == "recovery";

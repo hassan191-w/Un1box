@@ -22,7 +22,13 @@ pub struct RawHfsReport {
 /// Only the two requested KBoot Recovery targets are admitted here. iPad 1 and iPod touch 2G
 /// use their already-established paths and are intentionally outside this preparation helper.
 fn is_supported_kboot_recovery_target(entry: &crate::entry::Entry) -> bool {
-    matches!(entry.id.as_str(), "n18ap-9B206" | "n81ap-10B329" | "n81ap-10B500")
+    let expected = match entry.id.as_str() {
+        "n18ap-9B206" => ("n18ap", "iPod3,1", "5.1.1", "9B206"),
+        "n81ap-10B329" => ("n81ap", "iPod4,1", "6.1.3", "10B329"),
+        "n81ap-10B500" => ("n81ap", "iPod4,1", "6.1.6", "10B500"),
+        _ => return false,
+    };
+    (entry.board.as_str(), entry.product_type.as_str(), entry.version.as_str(), entry.build.as_str()) == expected
 }
 
 /// Decrypt the matching IPSW RestoreRamDisk, extract its HFS/HFSX volume from the supported
@@ -189,6 +195,16 @@ mod target_tests {
         for id in ["n72ap-7E18", "n72ap-8C148", "n90ap-8C148", "n88ap-9B206", "n18ap-8C148"] {
             assert!(!is_supported_kboot_recovery_target(&entry(id)), "{id}");
         }
+    }
+
+    #[test]
+    fn rejects_target_ids_with_mismatched_board_or_build_metadata() {
+        let mut e = entry("n18ap-9B206");
+        e.board = "n81ap".into();
+        e.product_type = "iPod4,1".into();
+        e.version = "6.1.3".into();
+        e.build = "10B329".into();
+        assert!(!is_supported_kboot_recovery_target(&e));
     }
 
     #[test]

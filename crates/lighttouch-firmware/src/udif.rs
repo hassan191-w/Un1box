@@ -156,13 +156,24 @@ impl UdifImage {
 
     /// Sectors `sector..sector + count` (zeros where no chunk covers them).
     pub fn read(&self, sector: u64, count: u64) -> Result<Vec<u8>> {
+        let end = sector.checked_add(count).ok_or_else(|| crate::unsupported!("{}: sector range overflow", self.name()))?;
+        if end > self.sector_count {
+            return Err(crate::unsupported!("{}: read exceeds image bounds", self.name()));
+        }
+        let byte_len = count.checked_mul(512).and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| crate::unsupported!("{}: read is too large", self.name()))?;
         let f = File::open(&self.path).map_err(|e| crate::internal!("cannot open {}: {e}", self.path.display()))?;
-        let mut out = vec![0u8; (count * 512) as usize];
-        for c in self.chunks.iter().filter(|c| c.sector < sector + count && c.sector + c.sectors > sector) {
+        let mut out = vec![0u8; byte_len];
+        for c in self.chunks.iter().filter(|c| c.sector < end && c.sector.saturating_add(c.sectors) > sector) {
             let bytes = self.decode(c, &f)?;
-            let (from, to) = (c.sector.max(sector), (c.sector + c.sectors).min(sector + count));
-            out[((from - sector) * 512) as usize..((to - sector) * 512) as usize]
-                .copy_from_slice(&bytes[((from - c.sector) * 512) as usize..((to - c.sector) * 512) as usize]);
+            let chunk_end = c.sector.checked_add(c.sectors)
+                .ok_or_else(|| crate::unsupported!("{}: chunk sector range overflow", self.name()))?;
+            let (from, to) = (c.sector.max(sector), chunk_end.min(end));
+            let dst_start = usize::try_from((from - sector) * 512).map_err(|_| crate::unsupported!("read offset too large"))?;
+            let dst_end = usize::try_from((to - sector) * 512).map_err(|_| crate::unsupported!("read offset too large"))?;
+            let src_start = usize::try_from((from - c.sector) * 512).map_err(|_| crate::unsupported!("chunk offset too large"))?;
+            let src_end = usize::try_from((to - c.sector) * 512).map_err(|_| crate::unsupported!("chunk offset too large"))?;
+            out[dst_start..dst_end].copy_from_slice(&bytes[src_start..src_end]);
         }
         Ok(out)
     }
@@ -170,11 +181,14 @@ impl UdifImage {
     /// Writes sectors `range` to `out` from its offset 0 on a few threads; zero runs are left as holes (the caller
     /// sizes the file).
     pub fn write_to(&self, out: &File, range: Range<u64>) -> Result<()> {
+        if range.start > range.end || range.end > self.sector_count {
+            return Err(crate::unsupported!("{}: write range exceeds image bounds", self.name()));
+        }
         let f = File::open(&self.path).map_err(|e| crate::internal!("cannot open {}: {e}", self.path.display()))?;
         let work: Vec<&Chunk> = self
             .chunks
             .iter()
-            .filter(|c| c.kind != Kind::Zero && c.sector < range.end && c.sector + c.sectors > range.start)
+            .filter(|c| c.kind != Kind::Zero && c.sector < range.end && c.sector.saturating_add(c.sectors) > range.start)
             .collect();
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
         let failed = AtomicBool::new(false);
@@ -187,10 +201,11 @@ impl UdifImage {
                     while i < work.len() && !failed.load(Ordering::Relaxed) {
                         let c = work[i];
                         let result = self.decode(c, f).and_then(|bytes| {
-                            let (from, to) = (c.sector.max(range.start), (c.sector + c.sectors).min(range.end));
+                            let (from, to) = (c.sector.max(range.start), c.sector.checked_add(c.sectors).ok_or_else(|| crate::unsupported!("{}: chunk sector range overflow", self.name()))?.min(range.end));
                             let slice = &bytes[((from - c.sector) * 512) as usize..((to - c.sector) * 512) as usize];
                             if slice.iter().any(|&b| b != 0) {
-                                posio::write_all_at(out, slice, (from - range.start) * 512)?;
+                                let offset = (from - range.start).checked_mul(512).ok_or_else(|| crate::unsupported!("{}: output offset overflow", self.name()))?;
+                                posio::write_all_at(out, slice, offset)?;
                             }
                             Ok(())
                         });
@@ -210,11 +225,14 @@ impl UdifImage {
     }
 
     fn decode(&self, c: &Chunk, f: &File) -> Result<Vec<u8>> {
-        let size = (c.sectors * 512) as usize;
+        let size = c.sectors.checked_mul(512).and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| crate::unsupported!("{}: chunk output is too large", self.name()))?;
         if c.kind == Kind::Zero {
             return Ok(vec![0; size]);
         }
-        let mut input = vec![0u8; c.length as usize];
+        let input_len = usize::try_from(c.length)
+            .map_err(|_| crate::unsupported!("{}: chunk input is too large", self.name()))?;
+        let mut input = vec![0u8; input_len];
         posio::read_exact_at(f, &mut input, c.offset).map_err(|_| crate::unsupported!("{}: ends inside a chunk", self.name()))?;
         match c.kind {
             Kind::Raw => {

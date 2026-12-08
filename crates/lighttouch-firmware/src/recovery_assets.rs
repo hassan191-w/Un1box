@@ -40,9 +40,9 @@ pub fn validate_raw_hfs(path: &Path) -> Result<RawHfsReport> {
     }
     let volume_bytes = volume.block_size.checked_mul(volume.total_blocks)
         .ok_or_else(|| crate::unsupported!("Recovery HFS image geometry overflows"))?;
-    if volume_bytes > bytes.saturating_sub(1024) {
+    if volume_bytes > bytes {
         return Err(crate::unsupported!(
-            "Recovery HFS image is truncated: volume needs {volume_bytes} bytes after its header, file has {bytes}"
+            "Recovery HFS image is truncated: volume needs {volume_bytes} bytes, file has {bytes}"
         ));
     }
 

@@ -378,6 +378,6 @@ mod adc_tests {
 
     #[test]
     fn short_stream_is_zero_padded_to_requested_output_size() {
-        assert_eq!(adc(&[0x80, b'A'], 3).unwrap(), b"A\\0\\0");
+        assert_eq!(adc(&[0x80, b'A'], 3).unwrap(), b"A\0\0");
     }
 }

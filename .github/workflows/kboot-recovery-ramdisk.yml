@@ -1,9 +1,6 @@
 name: Prepare KBoot Recovery ramdisk
 
 on:
-  push:
-    branches:
-      - fix/inprocess-irecovery-upload
   workflow_dispatch:
     inputs:
       target:

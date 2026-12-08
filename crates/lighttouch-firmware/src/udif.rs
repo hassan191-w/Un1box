@@ -229,7 +229,8 @@ pub fn adc(input: &[u8], size: usize) -> Result<Vec<u8>> {
             if i + 1 + n > input.len() {
                 return Err(crate::unsupported!("bad ADC literal run"));
             }
-            out.extend_from_slice(&input[i + 1..i + 1 + n]);
+            let take = n.min(size - out.len());
+            out.extend_from_slice(&input[i + 1..i + 1 + take]);
             i += 1 + n;
             continue;
         }
@@ -249,8 +250,11 @@ pub fn adc(input: &[u8], size: usize) -> Result<Vec<u8>> {
             r
         };
         let from = out.len().checked_sub(distance + 1).ok_or_else(|| crate::unsupported!("bad ADC distance"))?;
-        for k in 0..length {
-            out.push(out[from + k]);
+        let take = length.min(size - out.len());
+        for _ in 0..take {
+            // Re-read the moving tail so overlapping LZ-style matches expand correctly.
+            let next = out.len() - distance - 1;
+            out.push(out[next]);
         }
     }
     out.resize(size, 0);
@@ -353,4 +357,27 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
     let file = posio::create_sparse(out)?;
     file.set_len(len).map_err(|e| crate::internal!("cannot size {}: {e}", out.display()))?;
     image.write_to(&file, off / 512..(off + len) / 512)
+}
+
+
+#[cfg(test)]
+mod adc_tests {
+    use super::adc;
+
+    #[test]
+    fn literal_run_is_capped_at_requested_output_size() {
+        // Three literal bytes, but the caller requests only two output bytes.
+        assert_eq!(adc(&[0x82, b'A', b'B', b'C'], 2).unwrap(), b"AB");
+    }
+
+    #[test]
+    fn overlapping_match_is_capped_at_requested_output_size() {
+        // Emit "A", then repeat the previous byte for a 3-byte match.
+        assert_eq!(adc(&[0x80, b'A', 0x00, 0x00], 3).unwrap(), b"AAA");
+    }
+
+    #[test]
+    fn short_stream_is_zero_padded_to_requested_output_size() {
+        assert_eq!(adc(&[0x80, b'A'], 3).unwrap(), b"A\\0\\0");
+    }
 }

@@ -1,0 +1,101 @@
+//! Fail-closed validation for a candidate KBoot guest Recovery RAM disk.
+//!
+//! This validates the *container and HFS+ catalog structure*, not that Apple's Recovery userspace
+//! can boot on the target board. Callers must separately prove IPSW component identity/build match
+//! and must never advertise KBoot Recovery based on this structural check alone.
+use crate::{files, hfs::Volume, Result};
+use std::path::Path;
+
+/// Facts recorded by a preparation manifest after structural validation.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RawHfsReport {
+    pub format: String,
+    pub bytes: u64,
+    pub volume_bytes: u64,
+    pub block_size: u64,
+    pub total_blocks: u64,
+    pub file_count: u64,
+    pub folder_count: u64,
+    pub sha256: String,
+}
+
+/// Validate a *raw* HFS+/HFSX volume suitable for passing to the KBoot builder as md0.
+///
+/// DMG/UDIF, partition maps, encrypted payloads, compressed streams, and truncated images are
+/// rejected. Conversion/extraction must happen before this function is called.
+pub fn validate_raw_hfs(path: &Path) -> Result<RawHfsReport> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|e| crate::unsupported!("Recovery image {} is unavailable: {e}", path.display()))?;
+    let bytes = metadata.len();
+    if bytes < 1536 {
+        return Err(crate::unsupported!("Recovery image is too small to contain an HFS+ volume header"));
+    }
+
+    let volume = Volume::open(path, false)?;
+    if volume.block_size < 512 || !volume.block_size.is_power_of_two() {
+        return Err(crate::unsupported!("Recovery HFS image has an invalid allocation block size"));
+    }
+    if volume.total_blocks == 0 {
+        return Err(crate::unsupported!("Recovery HFS image declares zero allocation blocks"));
+    }
+    let volume_bytes = volume.block_size.checked_mul(volume.total_blocks)
+        .ok_or_else(|| crate::unsupported!("Recovery HFS image geometry overflows"))?;
+    if volume_bytes > bytes.saturating_sub(1024) {
+        return Err(crate::unsupported!(
+            "Recovery HFS image is truncated: volume needs {volume_bytes} bytes after its header, file has {bytes}"
+        ));
+    }
+
+    let catalog = volume.catalog()
+        .map_err(|e| crate::unsupported!("Recovery HFS catalog is invalid: {}", e.message))?;
+    if !catalog.iter().any(|record| record.cnid == 2 && record.kind == crate::hfs::volume::Kind::Folder) {
+        return Err(crate::unsupported!("Recovery HFS catalog has no root folder"));
+    }
+    if catalog.is_empty() {
+        return Err(crate::unsupported!("Recovery HFS catalog is empty"));
+    }
+
+    Ok(RawHfsReport {
+        format: volume.signature.clone(),
+        bytes,
+        volume_bytes,
+        block_size: volume.block_size,
+        total_blocks: volume.total_blocks,
+        file_count: volume.file_count,
+        folder_count: volume.folder_count,
+        sha256: files::sha256_file(path)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_a_non_hfs_file() {
+        let path = std::env::temp_dir().join(format!("lt-recovery-not-hfs-{}.img", std::process::id()));
+        std::fs::write(&path, vec![0u8; 4096]).unwrap();
+        assert!(validate_raw_hfs(&path).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_a_short_file() {
+        let path = std::env::temp_dir().join(format!("lt-recovery-short-{}.img", std::process::id()));
+        std::fs::write(&path, b"H+").unwrap();
+        assert!(validate_raw_hfs(&path).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_a_truncated_hfs_header() {
+        let path = std::env::temp_dir().join(format!("lt-recovery-truncated-{}.img", std::process::id()));
+        let mut image = vec![0u8; 4096];
+        image[1024..1026].copy_from_slice(b"H+");
+        image[1024 + 40..1024 + 44].copy_from_slice(&4096u32.to_be_bytes());
+        image[1024 + 44..1024 + 48].copy_from_slice(&8u32.to_be_bytes());
+        std::fs::write(&path, image).unwrap();
+        assert!(validate_raw_hfs(&path).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+}

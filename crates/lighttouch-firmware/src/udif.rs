@@ -442,7 +442,7 @@ mod adc_tests {
         entry[0..2].copy_from_slice(b"PM");
         entry[8..12].copy_from_slice(&40u32.to_be_bytes());
         entry[12..16].copy_from_slice(&120u32.to_be_bytes());
-        entry[48..58].copy_from_slice(b"Apple_HFS");
+        entry[48..57].copy_from_slice(b"Apple_HFS");
         assert_eq!(super::apm_hfs_slice(&map).unwrap(), (40 * 512, 120 * 512));
     }
 

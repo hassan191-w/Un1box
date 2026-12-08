@@ -12,17 +12,30 @@ on:
           - n18ap-9B206
           - n81ap-10B329
           - n81ap-10B500
+  pull_request:
+    paths:
+      - ".github/workflows/kboot-recovery-ramdisk.yml"
+      - "crates/lighttouch-firmware/**"
+      - "Portable/firmware/firmware-catalog.json"
 
 permissions:
   contents: read
 
 concurrency:
-  group: kboot-recovery-ramdisk-${{ inputs.target }}
+  group: kboot-recovery-ramdisk-${{ matrix.target }}
   cancel-in-progress: false
 
 jobs:
   prepare:
-    name: Verify and inspect ${{ inputs.target }}
+    name: Verify and inspect ${{ matrix.target }}
+    if: github.event_name == 'pull_request' || matrix.target == inputs.target
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - n18ap-9B206
+          - n81ap-10B329
+          - n81ap-10B500
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -39,7 +52,7 @@ jobs:
         id: firmware
         shell: bash
         env:
-          TARGET: ${{ inputs.target }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           case "$TARGET" in

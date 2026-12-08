@@ -150,3 +150,15 @@ The metadata-only inventories from Actions run [47957595426](https://github.com/
 The inventories contained 216 catalog entries for N18AP and 237 for each N81 build. A separate check over all three inventories found none of the required paths missing or empty, and all four executable files had executable mode bits. The workflow now contains the same required-file check as a CI gate and includes its JSON result in the report artifact; that newly added gate still needs a fresh Actions run.
 
 This is stronger evidence that the extracted image is a real Apple restore userspace, but it is still not a KBoot boot test. The next implementation stage is to build a candidate `kboot-recovery.bin` using the same prepared kernelcache, DeviceTree, and device identity as normal boot, then test it under the matching N18/N81 guest machine. Do not enable the Recovery UI or claim a successful boot until that test proves the restore environment reaches its expected userspace.
+
+## Candidate KBoot image generation wired into preparation
+
+The normal A4/S5L8920 preparation recipe now has a separate candidate-output path for exactly `n18ap-9B206`, `n81ap-10B329`, and `n81ap-10B500`:
+
+- Normal `kboot.bin` is still built exactly as before.
+- The recipe calls `prepare_restore_ramdisk` for the exact selected IPSW/catalog entry.
+- It builds `kboot-recovery.bin` with the extracted raw HFS+ image as `md0`, reusing the same prepared kernelcache, DeviceTree, and device identity as normal boot.
+- The candidate is included in the prepared output list and its SHA-256 is recorded in the device lock, together with the RestoreRamDisk structural report.
+- No Recovery boot-mode selection or UI availability was enabled. N18/N81 Recovery remains fail-closed until a full preparation run produces the candidate and a guest boot test confirms the expected userspace starts.
+
+The change compiled successfully and the complete `lighttouch-firmware` test job passed in Actions run [47958136087](https://github.com/hassan191-w/Un1box/actions/runs/47958136087). This is a compile/unit-test result only: the full preparation recipe has not yet been run end-to-end for these three IPSWs, and no `kboot-recovery.bin` artifact or successful guest boot is claimed yet.

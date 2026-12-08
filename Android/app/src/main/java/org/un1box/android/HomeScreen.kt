@@ -61,12 +61,12 @@ import kotlinx.coroutines.launch
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit) {
+internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit, onOpenFiles: () -> Unit = {}) {
     var confirmStop by remember { mutableStateOf(false) }
     var dockHeight by remember { mutableStateOf(0) }
     Ios6WallpaperPage(Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            HomeTopBar(host)
+            HomeTopBar(host, onOpenFiles)
             // The device fits this room, but its drawing runs on under the dock and off the screen's sides and
             // bottom; only the top stays clear, cut where the top bar ends.
             Box(Modifier.weight(1f).fillMaxWidth().drawWithContent {
@@ -92,21 +92,56 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
         // Floats over the device under the top bar, so a message never resizes the guest screen.
         ErrorBanner(host.error, host::dismissError, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(start = 16.dp, end = 16.dp, top = 68.dp))
+        if (host.recoveryToolsAvailable) {
+            RecoveryToolsPanel(host, Modifier.align(Alignment.TopEnd).padding(top = 66.dp, end = 12.dp).zIndex(3f))
+        }
         // For automation (tools/perf): the raw session state as text.
         Text(host.status, Modifier.align(Alignment.TopStart).size(1.dp).testTag("session_status"), color = Color.Transparent, fontSize = 1.sp)
+    }
+    LaunchedEffect(host.status, host.selected?.board) {
+        if ((host.selected?.board in setOf("n72ap", "k48ap") ||
+                BootModePolicy.isRecoveryDiagnostic(host.selected?.board, host.selected?.build)) &&
+            host.status in listOf("starting", "running", "paused")) {
+            while (true) { host.refreshRecoveryTools(); delay(2000) }
+        }
     }
     if (confirmStop) StopDialog(host) { confirmStop = false }
 }
 
 /** The iOS 6 navigation bar: the selected device on the left, its session state on the right. */
 @Composable
-private fun HomeTopBar(host: GuestHost) {
+private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
     val device = host.selected
+    var bootMenuExpanded by remember { mutableStateOf(false) }
     Ios6NavBar(
         title = device?.name ?: "No device",
         subtitle = device?.subtitle ?: statusLabel(host.status),
         start = {
-            Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
+                Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
+                Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
+                if ((device?.board == "n72ap" && device.build in setOf("7E18", "8C148")) ||
+                    (device?.board == "k48ap" && device.build == "9B206")) {
+                    Box {
+                        Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
+                        DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (device?.board == "k48ap") "Enter Recovery (iPad 1)" else "Enter Recovery (iPod touch 2G)") },
+                                onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
+                                modifier = Modifier.testTag("boot_recovery")
+                            )
+                            if (device?.board == "n72ap") {
+                                DropdownMenuItem(
+                                    text = { Text("Enter DFU") },
+                                    onClick = { bootMenuExpanded = false; host.bootMode("dfu") },
+                                    modifier = Modifier.testTag("boot_dfu")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         },
         end = { StatusPill(host.status) })
 }
@@ -134,7 +169,7 @@ private fun DeviceStage(host: GuestHost, screen: @Composable (Modifier) -> Unit)
             center = Offset(size.width / 2f, size.height * 0.94f), radius = size.width * 0.34f),
             topLeft = Offset(size.width * 0.16f, size.height * 0.88f), size = androidx.compose.ui.geometry.Size(size.width * 0.68f, size.height * 0.10f))
     }, contentAlignment = Alignment.Center) {
-        DeviceFrame(DeviceSkin.forBoard(host.selected?.board), enabled = host.running, button = host::button,
+        DeviceFrame(DeviceSkin.forBoard(host.selected?.board), enabled = host.sessionOwned, button = host::button,
             screen = screen, modifier = Modifier.fillMaxSize(), haptics = host.settings.haptics,
             pixels = screenPixels(host.selected?.board).takeIf { host.settings.scaling == ScreenScaling.PIXEL_PERFECT },
             multiple = host.settings.integerScale, realPxPerMm = host.settings.realPxPerMm(host.selected?.board))

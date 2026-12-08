@@ -315,6 +315,11 @@ private fun ColumnScope.FilesStep(state: PrepareState, busy: Boolean, onChooseIp
     val firmware = state.firmware ?: return
     val name = shortProductName(firmware.productType)
     Heading("$name, iOS ${firmware.label}", "Downloads what it needs, then sets it up on this phone.")
+    if (BuildConfig.JAILBREAK && firmware.board == "n72ap") {
+        Text("This iPod touch 2G can be prepared, but jailbreak is not supported for it yet. Un1box will set up standard iOS 3.1.3 instead.",
+            Modifier.fillMaxWidth().padding(bottom = 10.dp).ios6CellLacquer().padding(12.dp),
+            style = MaterialTheme.typography.bodySmall, color = LtColors.Warning)
+    }
     // IPSW: Apple's servers when ipsw.me lists the build, else the Internet Archive.
     val downloading = IpswDownload.running && IpswDownload.firmwareId == firmware.id
     val ipswError = state.ipswError.ifEmpty { IpswDownload.status.takeIf { IpswDownload.firmwareId == firmware.id && !downloading } ?: "" }

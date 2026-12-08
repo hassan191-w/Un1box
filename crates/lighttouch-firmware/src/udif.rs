@@ -75,8 +75,17 @@ impl UdifImage {
             return Err(crate::unsupported!("{name}: no koly trailer (not a UDIF image)"));
         }
         let data_fork = be64(&koly, 0x18);
-        let (xml_offset, xml_length) = (be64(&koly, 0xD8), be64(&koly, 0xE0) as usize);
+        let xml_offset = be64(&koly, 0xD8);
+        let xml_length_u64 = be64(&koly, 0xE0);
         let sector_count = be64(&koly, 0x1EC);
+        let trailer_start = end - 512;
+        let xml_end = xml_offset.checked_add(xml_length_u64)
+            .ok_or_else(|| crate::unsupported!("{name}: XML bounds overflow"))?;
+        let xml_length = usize::try_from(xml_length_u64)
+            .map_err(|_| crate::unsupported!("{name}: XML is too large"))?;
+        if sector_count == 0 || xml_offset > trailer_start || xml_end > trailer_start {
+            return Err(crate::unsupported!("{name}: invalid UDIF XML or sector bounds"));
+        }
         let mut xml = vec![0u8; xml_length];
         f.seek(SeekFrom::Start(xml_offset))?;
         f.read_exact(&mut xml).map_err(|_| crate::unsupported!("{name}: no blkx table"))?;
@@ -96,9 +105,12 @@ impl UdifImage {
                 return Err(crate::unsupported!("{name}: bad blkx entry"));
             }
             let first = be64(mish, 8);
-            let base = be64(mish, 24) + data_fork;
+            let base = be64(mish, 24).checked_add(data_fork)
+                .ok_or_else(|| crate::unsupported!("{name}: blkx data offset overflow"))?;
             let n = be32(mish, 200) as usize;
-            if mish.len() < 204 + 40 * n {
+            let table_len = n.checked_mul(40).and_then(|v| v.checked_add(204))
+                .ok_or_else(|| crate::unsupported!("{name}: blkx table size overflow"))?;
+            if mish.len() < table_len {
                 return Err(crate::unsupported!("{name}: truncated blkx entry"));
             }
             for i in 0..n {
@@ -119,13 +131,19 @@ impl UdifImage {
                 if sectors == 0 {
                     continue;
                 }
-                chunks.push(Chunk {
-                    kind,
-                    sector: first + be64(mish, c + 8),
-                    sectors,
-                    offset: base + be64(mish, c + 24),
-                    length: be64(mish, c + 32),
-                });
+                let sector = first.checked_add(be64(mish, c + 8))
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk sector overflow"))?;
+                let sector_end = sector.checked_add(sectors)
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk sector range overflow"))?;
+                let offset = base.checked_add(be64(mish, c + 24))
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk file offset overflow"))?;
+                let length = be64(mish, c + 32);
+                let file_end = offset.checked_add(length)
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk file range overflow"))?;
+                if sector_end > sector_count || file_end > trailer_start {
+                    return Err(crate::unsupported!("{name}: chunk exceeds image bounds"));
+                }
+                chunks.push(Chunk { kind, sector, sectors, offset, length });
             }
         }
         chunks.sort_by_key(|c| c.sector);
@@ -138,13 +156,24 @@ impl UdifImage {
 
     /// Sectors `sector..sector + count` (zeros where no chunk covers them).
     pub fn read(&self, sector: u64, count: u64) -> Result<Vec<u8>> {
+        let end = sector.checked_add(count).ok_or_else(|| crate::unsupported!("{}: sector range overflow", self.name()))?;
+        if end > self.sector_count {
+            return Err(crate::unsupported!("{}: read exceeds image bounds", self.name()));
+        }
+        let byte_len = count.checked_mul(512).and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| crate::unsupported!("{}: read is too large", self.name()))?;
         let f = File::open(&self.path).map_err(|e| crate::internal!("cannot open {}: {e}", self.path.display()))?;
-        let mut out = vec![0u8; (count * 512) as usize];
-        for c in self.chunks.iter().filter(|c| c.sector < sector + count && c.sector + c.sectors > sector) {
+        let mut out = vec![0u8; byte_len];
+        for c in self.chunks.iter().filter(|c| c.sector < end && c.sector.saturating_add(c.sectors) > sector) {
             let bytes = self.decode(c, &f)?;
-            let (from, to) = (c.sector.max(sector), (c.sector + c.sectors).min(sector + count));
-            out[((from - sector) * 512) as usize..((to - sector) * 512) as usize]
-                .copy_from_slice(&bytes[((from - c.sector) * 512) as usize..((to - c.sector) * 512) as usize]);
+            let chunk_end = c.sector.checked_add(c.sectors)
+                .ok_or_else(|| crate::unsupported!("{}: chunk sector range overflow", self.name()))?;
+            let (from, to) = (c.sector.max(sector), chunk_end.min(end));
+            let dst_start = usize::try_from((from - sector) * 512).map_err(|_| crate::unsupported!("read offset too large"))?;
+            let dst_end = usize::try_from((to - sector) * 512).map_err(|_| crate::unsupported!("read offset too large"))?;
+            let src_start = usize::try_from((from - c.sector) * 512).map_err(|_| crate::unsupported!("chunk offset too large"))?;
+            let src_end = usize::try_from((to - c.sector) * 512).map_err(|_| crate::unsupported!("chunk offset too large"))?;
+            out[dst_start..dst_end].copy_from_slice(&bytes[src_start..src_end]);
         }
         Ok(out)
     }
@@ -152,11 +181,14 @@ impl UdifImage {
     /// Writes sectors `range` to `out` from its offset 0 on a few threads; zero runs are left as holes (the caller
     /// sizes the file).
     pub fn write_to(&self, out: &File, range: Range<u64>) -> Result<()> {
+        if range.start > range.end || range.end > self.sector_count {
+            return Err(crate::unsupported!("{}: write range exceeds image bounds", self.name()));
+        }
         let f = File::open(&self.path).map_err(|e| crate::internal!("cannot open {}: {e}", self.path.display()))?;
         let work: Vec<&Chunk> = self
             .chunks
             .iter()
-            .filter(|c| c.kind != Kind::Zero && c.sector < range.end && c.sector + c.sectors > range.start)
+            .filter(|c| c.kind != Kind::Zero && c.sector < range.end && c.sector.saturating_add(c.sectors) > range.start)
             .collect();
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
         let failed = AtomicBool::new(false);
@@ -169,10 +201,11 @@ impl UdifImage {
                     while i < work.len() && !failed.load(Ordering::Relaxed) {
                         let c = work[i];
                         let result = self.decode(c, f).and_then(|bytes| {
-                            let (from, to) = (c.sector.max(range.start), (c.sector + c.sectors).min(range.end));
+                            let (from, to) = (c.sector.max(range.start), c.sector.checked_add(c.sectors).ok_or_else(|| crate::unsupported!("{}: chunk sector range overflow", self.name()))?.min(range.end));
                             let slice = &bytes[((from - c.sector) * 512) as usize..((to - c.sector) * 512) as usize];
                             if slice.iter().any(|&b| b != 0) {
-                                posio::write_all_at(out, slice, (from - range.start) * 512)?;
+                                let offset = (from - range.start).checked_mul(512).ok_or_else(|| crate::unsupported!("{}: output offset overflow", self.name()))?;
+                                posio::write_all_at(out, slice, offset)?;
                             }
                             Ok(())
                         });
@@ -192,11 +225,14 @@ impl UdifImage {
     }
 
     fn decode(&self, c: &Chunk, f: &File) -> Result<Vec<u8>> {
-        let size = (c.sectors * 512) as usize;
+        let size = c.sectors.checked_mul(512).and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| crate::unsupported!("{}: chunk output is too large", self.name()))?;
         if c.kind == Kind::Zero {
             return Ok(vec![0; size]);
         }
-        let mut input = vec![0u8; c.length as usize];
+        let input_len = usize::try_from(c.length)
+            .map_err(|_| crate::unsupported!("{}: chunk input is too large", self.name()))?;
+        let mut input = vec![0u8; input_len];
         posio::read_exact_at(f, &mut input, c.offset).map_err(|_| crate::unsupported!("{}: ends inside a chunk", self.name()))?;
         match c.kind {
             Kind::Raw => {
@@ -229,7 +265,8 @@ pub fn adc(input: &[u8], size: usize) -> Result<Vec<u8>> {
             if i + 1 + n > input.len() {
                 return Err(crate::unsupported!("bad ADC literal run"));
             }
-            out.extend_from_slice(&input[i + 1..i + 1 + n]);
+            let take = n.min(size - out.len());
+            out.extend_from_slice(&input[i + 1..i + 1 + take]);
             i += 1 + n;
             continue;
         }
@@ -249,8 +286,11 @@ pub fn adc(input: &[u8], size: usize) -> Result<Vec<u8>> {
             r
         };
         let from = out.len().checked_sub(distance + 1).ok_or_else(|| crate::unsupported!("bad ADC distance"))?;
-        for k in 0..length {
-            out.push(out[from + k]);
+        let take = length.min(size - out.len());
+        for _ in 0..take {
+            // Re-read the moving tail so overlapping LZ-style matches expand correctly.
+            let next = out.len() - distance - 1;
+            out.push(out[next]);
         }
     }
     out.resize(size, 0);
@@ -259,22 +299,34 @@ pub fn adc(input: &[u8], size: usize) -> Result<Vec<u8>> {
 
 /// (byte offset, byte length) of the Apple_HFS(X) partition in an Apple Partition Map.
 pub fn apm_hfs_slice(r: &[u8]) -> Result<(u64, u64)> {
-    if r.len() < 4 || r[0] != 0x45 || r[1] != 0x52 {
+    const BLOCK_SIZE: usize = 512;
+    const ENTRY_SIZE: usize = 512;
+    if r.len() < BLOCK_SIZE || &r[..2] != b"PM" {
         return Err(crate::unsupported!("not an Apple partition map"));
     }
-    let bs = (r[2] as usize) << 8 | r[3] as usize;
-    if bs == 0 || r.len() < bs + 8 {
-        return Err(crate::unsupported!("truncated Apple partition map"));
-    }
-    let n = be32(r, bs + 4) as usize;
-    for i in 1..=n.max(1) {
-        if bs * (i + 1) > r.len() {
-            continue;
+    let count = be32(r, 4) as usize;
+    for i in 1..=count {
+        let start = i.checked_mul(ENTRY_SIZE)
+            .ok_or_else(|| crate::unsupported!("APM entry offset overflow"))?;
+        let end = start.checked_add(ENTRY_SIZE)
+            .ok_or_else(|| crate::unsupported!("APM entry range overflow"))?;
+        if end > r.len() {
+            return Err(crate::unsupported!("truncated Apple partition map"));
         }
-        let e = bs * i;
-        let kind = r[e + 48..e + 80].split(|&b| b == 0).next().unwrap_or(&[]);
+        let e = &r[start..end];
+        if &e[..2] != b"PM" {
+            return Err(crate::unsupported!("invalid Apple partition map entry"));
+        }
+        let kind = e[48..80].split(|&b| b == 0).next().unwrap_or(&[]);
         if kind == b"Apple_HFSX" || kind == b"Apple_HFS" {
-            return Ok((be32(r, e + 8) as u64 * bs as u64, be32(r, e + 12) as u64 * bs as u64));
+            let offset = (be32(e, 8) as u64).checked_mul(BLOCK_SIZE as u64)
+                .ok_or_else(|| crate::unsupported!("APM partition offset overflow"))?;
+            let length = (be32(e, 12) as u64).checked_mul(BLOCK_SIZE as u64)
+                .ok_or_else(|| crate::unsupported!("APM partition length overflow"))?;
+            if length == 0 || offset.checked_add(length).is_none() {
+                return Err(crate::unsupported!("invalid APM partition extent"));
+            }
+            return Ok((offset, length));
         }
     }
     Err(crate::unsupported!("no Apple_HFS(X) partition"))
@@ -290,17 +342,29 @@ fn gpt_hfs_slice(header: &[u8], entries: &[u8]) -> Result<(u64, u64)> {
     }
     let entry_size = le32(header, 84) as usize;
     let count = le32(header, 80) as usize;
-    if entry_size < 128 || entries.len() < entry_size * count {
+    let table_len = entry_size.checked_mul(count)
+        .ok_or_else(|| crate::unsupported!("GPT partition table size overflow"))?;
+    if entry_size < 128 || table_len > entries.len() {
         return Err(crate::unsupported!("invalid GPT partition table"));
     }
     for i in 0..count {
-        let e = &entries[i * entry_size..(i + 1) * entry_size];
+        let start = i.checked_mul(entry_size).ok_or_else(|| crate::unsupported!("GPT entry offset overflow"))?;
+        let end = start.checked_add(entry_size).ok_or_else(|| crate::unsupported!("GPT entry range overflow"))?;
+        let e = &entries[start..end];
         if e[..16] == APPLE_HFS {
             let first = le64(e, 32);
             let last = le64(e, 40);
-            if last >= first {
-                return Ok((first * 512, (last - first + 1) * 512));
+            if last < first {
+                return Err(crate::unsupported!("invalid GPT partition extent"));
             }
+            let offset = first.checked_mul(512).ok_or_else(|| crate::unsupported!("GPT partition offset overflow"))?;
+            let sectors = last.checked_sub(first).and_then(|n| n.checked_add(1))
+                .ok_or_else(|| crate::unsupported!("GPT partition length overflow"))?;
+            let length = sectors.checked_mul(512).ok_or_else(|| crate::unsupported!("GPT partition length overflow"))?;
+            if length == 0 || offset.checked_add(length).is_none() {
+                return Err(crate::unsupported!("invalid GPT partition extent"));
+            }
+            return Ok((offset, length));
         }
     }
     Err(crate::unsupported!("no Apple_HFS(X) partition in GPT"))
@@ -321,8 +385,9 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
     // A plain HFS+ volume inside a UDIF (no Apple partition map): 10.3.4's rootfs is one, and its
     // volume can start after a leading zero block or a GPT/APM, so find the HFS signature at the
     // first sector whose +1024 bytes are H+/HX.
-    let head = image.read(0, 4096)?;
-    for sector in 0..4096usize {
+    let probe_sectors = image.sector_count.min(4096);
+    let head = image.read(0, probe_sectors)?;
+    for sector in 0..usize::try_from(probe_sectors).unwrap_or(0) {
         let at = sector * 512 + 1024;
         if at + 2 > head.len() {
             break;
@@ -344,13 +409,68 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
             let entries_lba = le64(&header, 72);
             let count = le32(&header, 80).max(1) as u64;
             let entry_size = le32(&header, 84).max(128) as u64;
-            let sectors = (count * entry_size).div_ceil(512);
+            let table_bytes = count.checked_mul(entry_size)
+                .ok_or_else(|| crate::unsupported!("GPT partition table size overflow"))?;
+            let sectors = table_bytes.div_ceil(512);
             let entries = image.read(entries_lba, sectors)?;
             gpt_hfs_slice(&header, &entries)?
         }
     };
+    let end = off.checked_add(len).ok_or_else(|| crate::unsupported!("partition extent overflow"))?;
+    let image_bytes = image.sector_count.checked_mul(512).ok_or_else(|| crate::unsupported!("image size overflow"))?;
+    if len == 0 || end > image_bytes || off % 512 != 0 || len % 512 != 0 {
+        return Err(crate::unsupported!("partition extent exceeds image bounds"));
+    }
     let _ = std::fs::remove_file(out);
     let file = posio::create_sparse(out)?;
     file.set_len(len).map_err(|e| crate::internal!("cannot size {}: {e}", out.display()))?;
-    image.write_to(&file, off / 512..(off + len) / 512)
+    image.write_to(&file, off / 512..end / 512)
+}
+
+
+#[cfg(test)]
+mod adc_tests {
+    use super::{adc, UdifImage};
+    use std::path::PathBuf;
+
+    #[test]
+    fn parses_standard_512_byte_apple_partition_map_entries() {
+        let mut map = vec![0u8; 3 * 512];
+        map[0..2].copy_from_slice(b"PM");
+        map[4..8].copy_from_slice(&2u32.to_be_bytes());
+        let entry = &mut map[512..1024];
+        entry[0..2].copy_from_slice(b"PM");
+        entry[8..12].copy_from_slice(&40u32.to_be_bytes());
+        entry[12..16].copy_from_slice(&120u32.to_be_bytes());
+        entry[48..57].copy_from_slice(b"Apple_HFS");
+        assert_eq!(super::apm_hfs_slice(&map).unwrap(), (40 * 512, 120 * 512));
+    }
+
+    #[test]
+    fn read_rejects_ranges_beyond_image_before_opening_source() {
+        let image = UdifImage {
+            path: PathBuf::from("nonexistent-udif-test-image"),
+            sector_count: 8,
+            chunks: Vec::new(),
+        };
+        assert!(image.read(7, 2).is_err());
+        assert!(image.read(u64::MAX, 2).is_err());
+    }
+
+    #[test]
+    fn literal_run_is_capped_at_requested_output_size() {
+        // Three literal bytes, but the caller requests only two output bytes.
+        assert_eq!(adc(&[0x82, b'A', b'B', b'C'], 2).unwrap(), b"AB");
+    }
+
+    #[test]
+    fn overlapping_match_is_capped_at_requested_output_size() {
+        // Emit "A", then repeat the previous byte for a 3-byte match.
+        assert_eq!(adc(&[0x80, b'A', 0x00, 0x00], 3).unwrap(), b"AAA");
+    }
+
+    #[test]
+    fn short_stream_is_zero_padded_to_requested_output_size() {
+        assert_eq!(adc(&[0x80, b'A'], 3).unwrap(), b"A\0\0");
+    }
 }

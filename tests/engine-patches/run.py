@@ -25,6 +25,18 @@ def main():
         assert text.count(PIN) == count, f'{name}: inconsistent engine pin'
         assert not re.search(r"(?:default: perf\b|\|\| 'perf')", text), name
     assert '+serial 49\n' in PATCHES[0].read_text()
+    boot_modes = (ROOT / 'ci/engine-patches/0004-engine-ipod-boot-modes.patch').read_text()
+    assert 'if (nms->boot_mode == IT_BOOT_DFU)' in boot_modes, \
+        'Only DFU must bypass the direct-iBoot shortcut'
+    assert 'boot_mode_timer' not in boot_modes and 'ipod_touch_press_button' not in boot_modes, \
+        'boot modes must not use synthetic timed button presses'
+    storage = (ROOT / 'Portable/src/Storage.cpp').read_text()
+    assert 'std::getenv("IT_BOOT_MODE")' in storage, \
+        'the Android boot-mode request must be consumed by the boot-argv builder'
+    assert 'boot_mode != "dfu" && route.strategy == "iboot"' in storage, \
+        'Normal and Recovery must use direct-iBoot; DFU must not'
+    assert 'option("usb-attached", "on")' in storage, \
+        'BootROM mode must keep the emulated USB cable attached'
     print('workflow defaults and guest serial agree')
     if args.engine:
         with tempfile.TemporaryDirectory() as temp:

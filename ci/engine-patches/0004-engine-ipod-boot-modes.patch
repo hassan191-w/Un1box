@@ -1,0 +1,59 @@
+From 4a8c6b0d7f1d4c9e9f0a1b2c3d4e5f60718293a4 Mon Sep 17 00:00:00 2001
+From: Un1box <ci@un1box>
+Date: Sat, 5 Dec 2026 00:00:00 +0000
+Subject: [PATCH] arm: route iPod touch 2G recovery and DFU through real button input
+
+---
+ hw/arm/ipod_touch_2g.c        | 16 ++++++++++++++++
+ include/hw/arm/ipod_touch_2g.h |  1 +
+ 2 files changed, 17 insertions(+)
+
+
+diff --git a/include/hw/arm/ipod_touch_2g.h b/include/hw/arm/ipod_touch_2g.h
+index 0000000000..1111111111 100644
+--- a/include/hw/arm/ipod_touch_2g.h
++++ b/include/hw/arm/ipod_touch_2g.h
+@@ -268,7 +268,8 @@
+ 	QEMUTimer *pwroff_timer;
+ 	int pwroff_phase;
+ 	int pwroff_step;
+ 	int pwroff_knob_y;   /* found once when the sheet settles, then held */
++	int boot_mode;       /* 0 normal, 1 recovery, 2 DFU */
+ 
+ 	/*
+ 	 * On-screen-keyboard typist (see ipod_touch_osk_tick). Enabled with
+
+diff --git a/hw/arm/ipod_touch_2g.c b/hw/arm/ipod_touch_2g.c
+index 0000000000..2222222222 100644
+--- a/hw/arm/ipod_touch_2g.c
++++ b/hw/arm/ipod_touch_2g.c
+@@ -2835,6 +2835,19 @@ static void ipod_touch_machine_init(MachineState *machine)
+ 	MemoryRegion *sysmem;
+     AddressSpace *nsas;
+     ARMCPU *cpu;
++    enum { IT_BOOT_NORMAL = 0, IT_BOOT_RECOVERY = 1, IT_BOOT_DFU = 2 };
++    const char *boot_mode = getenv("IT_BOOT_MODE");
++
++    if (!boot_mode || !strcmp(boot_mode, "normal")) {
++        nms->boot_mode = IT_BOOT_NORMAL;
++    } else if (!strcmp(boot_mode, "recovery")) {
++        nms->boot_mode = IT_BOOT_RECOVERY;
++    } else if (!strcmp(boot_mode, "dfu")) {
++        nms->boot_mode = IT_BOOT_DFU;
++    } else {
++        error_setg(&error_fatal, "IT_BOOT_MODE must be normal, recovery or dfu");
++        return;
++    }
+ 
+     if (!ipod_touch_time_env_alias(nms, &error_fatal) ||
+         !ipod_touch_bt_env_aliases(nms, &error_fatal)) {
+@@ -2843,2 +2856,7 @@ static void ipod_touch_machine_init(MachineState *machine)
+     ipod_touch_direct_boot_env_aliases(nms);
++    if (nms->boot_mode == IT_BOOT_DFU) {
++        /* DFU enters SecureROM; Recovery intentionally retains direct-iBoot. */
++        nms->direct_iboot[0] = '\0';
++        nms->direct_llb[0] = '\0';
++    }
+     ipod_touch_audio_env_alias(nms);
+-- 
+2.47.1

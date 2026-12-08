@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
@@ -45,6 +46,11 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun FullscreenScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit) = DarkTheme {
     BackHandler { host.navigate(Screen.HOME) }
+    LaunchedEffect(host.status, host.selected?.board) {
+        if (host.selected?.board == "n72ap" && host.status in listOf("starting", "running", "paused")) {
+            while (true) { host.refreshRecoveryTools(); delay(2000) }
+        }
+    }
     var confirmStop by remember { mutableStateOf(false) }
     val skin = DeviceSkin.forBoard(host.selected?.board)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).semantics { testTagsAsResourceId = true }) {
@@ -85,6 +91,9 @@ internal fun FullscreenScreen(host: GuestHost, guestSurface: @Composable (Modifi
         }
         Text(host.status, Modifier.size(1.dp).testTag("session_status"), color = Color.Transparent)
         ErrorBanner(host.error, host::dismissError, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp))
+        if (host.recoveryToolsAvailable) {
+            RecoveryToolsPanel(host, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 10.dp).zIndex(3f))
+        }
     }
     if (confirmStop) StopDialog(host) { confirmStop = false }
 }

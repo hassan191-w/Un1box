@@ -16,6 +16,10 @@ class FirmwareSupportTest {
         for (id in listOf("n88ap-9B206", "n90ap-8C148", "n90ap-8L1")) {
             assertEquals(id, Support.TESTED_SLOW, firmware(id).support)
         }
+        // The requested later 3G/4G IPSWs are catalogued, but are not compatibility passes.
+        assertEquals(Support.EXPERIMENTAL, firmware("n18ap-9B206").support) // iPod touch 3G, 5.1.1
+        assertEquals(Support.UNTESTED, firmware("n81ap-10B318", status = "untested").support) // 4G, 6.1.3 beta
+        assertEquals(Support.EXPERIMENTAL, firmware("n81ap-10B329").support) // 4G, 6.1.3
         assertEquals(Support.EXPERIMENTAL, firmware("n90ap-11D257").support)
         assertEquals(Support.UNTESTED, firmware("n90ap-10A403", status = "untested").support)
         assertTrue(Support.TESTED.tested); assertTrue(Support.TESTED_SLOW.tested)

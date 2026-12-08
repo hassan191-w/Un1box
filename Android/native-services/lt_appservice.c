@@ -361,19 +361,22 @@ static lockdownd_service_descriptor_t start_service(struct session *s, const cha
 {
 	lockdownd_service_descriptor_t service = NULL;
 	lockdownd_error_t err = LOCKDOWN_E_UNKNOWN_ERROR;
-	/* lockdownd drops a client left idle, as the first one is across a long AFC upload
-	 * (start then fails with a mux error). A fresh handshake recovers it; the macOS
-	 * pipeline's transient-connect retry handles the same thing. */
-	for (int attempt = 0; attempt < 3; attempt++) {
-		if (attempt) {
+	/* Some older iOS guests expose installation_proxy only after their startup
+	 * services settle. Re-handshake and retry within the same bounded connect window. */
+	int64_t deadline = now_ms() + CONNECT_WINDOW_MS;
+	int attempt = 0;
+	do {
+		if (attempt++) {
 			if (s->lockdown) {
 				lockdownd_client_free(s->lockdown);
 				s->lockdown = NULL;
 			}
-			sleep_ms(500 * attempt);
 			err = lockdownd_client_new_with_handshake(s->device, &s->lockdown, CLIENT_LABEL);
 			if (err != LOCKDOWN_E_SUCCESS) {
 				s->lockdown = NULL;
+				if (now_ms() + CONNECT_RETRY_MS > deadline)
+					break;
+				sleep_ms(CONNECT_RETRY_MS);
 				continue;
 			}
 		}
@@ -384,7 +387,9 @@ static lockdownd_service_descriptor_t start_service(struct session *s, const cha
 			lockdownd_service_descriptor_free(service);
 			service = NULL;
 		}
-	}
+		if (now_ms() + CONNECT_RETRY_MS <= deadline)
+			sleep_ms(CONNECT_RETRY_MS);
+	} while (now_ms() + CONNECT_RETRY_MS <= deadline);
 	emit_error("start %s failed (device error %d). Try again after iOS finishes starting.", name, (int)err);
 	return NULL;
 }
@@ -1550,13 +1555,17 @@ static void usage_error(const char *detail)
 {
 	emit_error("%s Usage: info|list|crashlog --socket PATH, install --socket PATH --ipa PATH --bundle-id ID, "
 		   "uninstall --socket PATH --bundle-id ID, push|pull --socket PATH --local PATH --remote PATH [--service NAME], "
-		   "or syslog --socket PATH --seconds 1..600", detail);
+		   "or syslog --socket PATH --seconds 1..600, or files-session --socket PATH", detail);
 }
+
+#include "lt_files.inc"
 
 int main(int argc, char **argv)
 {
 	parent_death_guard();
 	signal(SIGPIPE, SIG_IGN);
+	if (argc > 1 && strcmp(argv[1], "files-session") == 0)
+		return files_session_main(argc, argv);
 
 	if (argc < 2) {
 		usage_error("Missing action.");

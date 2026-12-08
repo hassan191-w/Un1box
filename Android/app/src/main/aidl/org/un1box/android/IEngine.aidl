@@ -4,6 +4,8 @@ import android.os.ParcelFileDescriptor;
 import android.view.Surface;
 interface IEngine {
     Bundle start(String recordId);
+    /** Cold boot the iPod touch 2G through its physical button sequence into iBoot Recovery or BootROM DFU. */
+    Bundle startBootMode(String recordId, String mode);
     String debugArmQmp();
     String debugSelectGraphicsProvider(int choice);
     Bundle debugQmpSnapshot();
@@ -33,6 +35,10 @@ interface IEngine {
     void pause(boolean paused);
     void stop();
     void button(int button, boolean down);
+    /** Live libirecovery diagnostics and Recovery-only console/file operations. */
+    String recoveryQuery();
+    String recoveryCommand(String command);
+    String recoverySendFile(String path);
     /** Fake battery and cellular drives: "" or the refusal to show. */
     String setBattery(int level, int charging);
     String modemCommand(String property, String value);

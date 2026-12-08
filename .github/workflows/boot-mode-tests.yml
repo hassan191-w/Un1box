@@ -1,0 +1,30 @@
+name: Boot mode policy tests
+
+on:
+  push:
+    branches: [fix/inprocess-irecovery-upload]
+    paths:
+      - "Portable/src/BootMode.hpp"
+      - "Portable/tests/BootMode.cpp"
+      - ".github/workflows/boot-mode-tests.yml"
+  pull_request:
+    paths:
+      - "Portable/src/BootMode.hpp"
+      - "Portable/tests/BootMode.cpp"
+      - ".github/workflows/boot-mode-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  boot-mode-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Compile boot-mode policy regression test
+        run: |
+          set -eu
+          c++ -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+            Portable/tests/BootMode.cpp -o "$RUNNER_TEMP/boot-mode-test"
+          "$RUNNER_TEMP/boot-mode-test"

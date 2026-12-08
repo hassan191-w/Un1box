@@ -146,6 +146,17 @@ internal fun SettingsScreen(host: GuestHost, onBack: () -> Unit) {
                     ActionRow(LtIcons.Download, "Prepare from an IPSW", "Choose a device and iOS version; Un1box downloads Apple's firmware and builds it here",
                         enabled = !host.active && !host.busy) { host.openPreparation() }
                 }
+                SettingsGroup("Quick access") {
+                    ActionRow(LtIcons.Phone, "Manage devices", "View connected devices and choose the active device", tag = "quick_manage_devices") {
+                        host.openDevices()
+                    }
+                    ActionRow(LtIcons.Download, "Prepare iOS firmware", "Download and prepare compatible Apple firmware", enabled = !host.active && !host.busy, tag = "quick_prepare_firmware") {
+                        host.openPreparation()
+                    }
+                    ActionRow(LtIcons.File, "Export diagnostics", "Save app, engine and device logs as a ZIP file", enabled = !host.logsBusy, tag = "quick_export_diagnostics") {
+                        host.exportLogs()
+                    }
+                }
                 SettingsGroup("About") {
                     ActionRow(LtIcons.Info, "Un1box ${BuildConfig.VERSION_NAME}", "Classic iOS for Android") {}
                     ActionRow(LtIcons.Code, "Source code", "github.com/KlugKlugTG/Un1box") {

@@ -42,6 +42,22 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     private var engine by mutableStateOf<IEngine?>(null)
     private var statusState by mutableStateOf("stopped")
+    private var recoveryInfoState by mutableStateOf("")
+    private var recoveryOutputState by mutableStateOf("")
+    override val recoveryInfo: String get() = recoveryInfoState
+    override val recoveryOutput: String get() = recoveryOutputState
+    override var recoveryToolsBusy by mutableStateOf(false)
+        private set
+    override val recoveryDiagnosticOnly: Boolean get() = selected?.let {
+        identifyRecoveryDiagnosticDevice(it.board, it.build, recoveryInfoState) != null
+    } == true
+    override val recoveryToolsAvailable: Boolean get() = status in listOf("starting", "running", "paused") &&
+        if (selected?.let { BootModePolicy.isRecoveryDiagnostic(it.board, it.build) } == true)
+            recoveryDiagnosticOnly
+        else recoveryInfoState.contains("MODE: DFU") || recoveryInfoState.contains("MODE: Recovery")
+    override val recoveryToolsInRecovery: Boolean get() = !recoveryDiagnosticOnly &&
+        status in listOf("starting", "running", "paused") && recoveryInfoState.contains("MODE: Recovery")
+    private val recoveryQueryBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     // Each change of the guest's state, and each error and notice the user sees, goes into the app log (docs/LOGS.md).
     override var status: String
         get() = statusState
@@ -60,7 +76,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     private var workerPid by mutableIntStateOf(0)
     override var sessionOwned by mutableStateOf(false)
         private set
-    private data class GuestStartRequest(val recordId: String, val coldRecovery: Boolean)
+    private data class GuestStartRequest(val recordId: String, val coldRecovery: Boolean, val bootMode: String = "normal")
     private var pendingGuestRequest: GuestStartRequest? = null
     private var pendingGuestStart = false
     private var guestStartRequested = false
@@ -155,6 +171,30 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         }, "export-logs").start()
     }
     private val localIpa = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) store.installLocal(uri) }
+    private val recoveryFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = DocumentFile.fromSingleUri(this, uri)?.name ?: "custom.bin"
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (extension !in setOf("img3", "bin")) {
+                recoveryOutputState = "Choose an .img3 or .bin file."
+            } else {
+                recoveryToolsBusy = true
+                Thread({
+                    val destination = File(cacheDir, "recovery-tools/${System.currentTimeMillis()}.$extension")
+                    val result = runCatching {
+                        destination.parentFile?.mkdirs()
+                        (contentResolver.openInputStream(uri) ?: error("The selected file could not be opened")).use { input ->
+                            destination.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        val worker = engine ?: error("The engine service is not connected.")
+                        worker.recoverySendFile(destination.absolutePath)
+                    }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+                    destination.delete()
+                    handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+                }, "recovery-custom-file").start()
+            }
+        }
+    }
     // board-build -> (product type, iOS version), from the bundled firmware catalog.
     @Volatile private var firmwareTargets: Map<String, StoreTarget> = emptyMap()
     private var catalogVersion by mutableIntStateOf(0)
@@ -320,7 +360,23 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                             profileNotice = b.getString("profileNotice") ?: ""
                             sessionOwned = b.getBoolean("sessionStarted")
                             val socket = if (status == "running") b.getString("usbMuxSocket") ?: "" else ""
-                            if (socket != muxSocket) { muxSocket = socket; store.guestChanged(); if (socket.isNotEmpty() && overlay == Screen.STORE) store.refreshGuest() }
+                            if (socket != muxSocket) {
+                                muxSocket = socket
+                                store.guestChanged()
+                                if (socket.isNotEmpty()) {
+                                    if (overlay == Screen.STORE) store.refreshGuest()
+                                    // Warm the AFC session as soon as the guest is ready, not when the
+                                    // user first opens Files. The worker runs off the UI thread and keeps
+                                    // the session alive for the file manager to reuse.
+                                    Thread({
+                                        runCatching {
+                                            FilesLink.use(applicationContext, socket) { it.list("/") }
+                                        }
+                                    }, "ios-files-warmup").apply { isDaemon = true; start() }
+                                } else {
+                                    FilesLink.closeIfIdle(0)
+                                }
+                            }
                             appServicesError = b.getString("appServicesError") ?: ""
                             cameraStatus = b.getString("cameraStatus") ?: ""
                             microphoneStatus = b.getString("microphoneStatus") ?: ""
@@ -459,7 +515,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 CompositionLocalProvider(LocalIosBottomInset provides systemBottom) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     // The guest layout stays composed under full-page overlays so its Surface and lease survive them.
-                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface)
+                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface, onOpenFiles = ::openIosFiles)
                     // Pages rise into place rather than appearing: the guest keeps running behind them.
                     AnimatedContent(overlay, Modifier.fillMaxSize(), transitionSpec = {
                         (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith fadeOut(tween(120))
@@ -470,7 +526,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                                 CircularProgressIndicator(Modifier.size(34.dp), color = Ios6.Blue, strokeWidth = 3.dp)
                             }
                         }
-                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(),
+                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(), onSkipSetup = { overlay = null },
                             onPickFolder = { pickFolder.launch(null) }, onPickSystem = { pickSystem.launch(arrayOf("application/octet-stream", "*/*")) },
                             onPickRom = { pickRom.launch(arrayOf("application/octet-stream", "*/*")) },
                             onCreate = ::createDevice, onPrepare = { openPreparation() },
@@ -517,7 +573,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 overlay = null; devicesOpen = false; licensesOpen = false; preparationOpen = false
                 startGuest()
             }
-            override fun stop() = stopGuest()
+    override fun stop() = stopGuest()
             override fun scaling(method: ScreenScaling, multiple: Int) { settings.scaling = method; settings.integerScale = multiple; applySettings() }
             override fun fullscreen(on: Boolean) = navigate(if (on) Screen.FULLSCREEN else Screen.HOME)
         }, File(filesDir, "bench"))
@@ -533,6 +589,80 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun dismissError() { dismissedError = error; error = "" }
     override fun start() = startGuest()
     override fun recover() = startGuest(coldRecovery = true)
+    override fun bootMode(mode: String) {
+        val device = selected
+        if (device == null) {
+            error = "Select a prepared device before choosing Recovery or DFU."
+            return
+        }
+        val n72 = BootModePolicy.supportsDfu(device.board, device.build)
+        val recoverySupported = BootModePolicy.supportsRecovery(device.board, device.build)
+        when (mode) {
+            "dfu" -> {
+                if (!n72) {
+                    error = "DFU boot is currently implemented only for iPod touch 2G N72 (7E18/8C148)."
+                    return
+                }
+            }
+            "recovery" -> {
+                if (!recoverySupported) {
+                    error = "Recovery boot supports iPod touch 2G N72 (7E18/8C148) and iPad 1 K48 (9B206) only."
+                    return
+                }
+            }
+            else -> {
+                error = "Unsupported boot mode: $mode"
+                return
+            }
+        }
+        // The worker performs the board/build gate again before starting the native USB bridge.
+        startGuest(bootMode = mode)
+    }
+    override fun refreshRecoveryTools() {
+        val worker = engine ?: return
+        if (!recoveryQueryBusy.compareAndSet(false, true)) return
+        Thread({
+    val result = runCatching { worker.recoveryQuery() }
+        .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+    handler.post {
+        recoveryInfoState = result
+        recoveryQueryBusy.set(false)
+        if (result.startsWith("ERROR:") && recoveryOutputState.isEmpty()) recoveryOutputState = result
+    }
+        }, "recovery-device-query").start()
+    }
+    override fun exitRecovery() {
+        val worker = engine ?: return
+        if (recoveryToolsBusy) return
+        recoveryToolsBusy = true
+        Thread({
+    val result = runCatching {
+        val first = worker.recoveryCommand("setenv auto-boot true")
+        check(first.startsWith("OK:")) { first }
+        val second = worker.recoveryCommand("saveenv")
+        check(second.startsWith("OK:")) { second }
+        val third = worker.recoveryCommand("reboot")
+        check(third.startsWith("OK:")) { third }
+        third
+    }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+    handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+        }, "recovery-exit").start()
+    }
+    override fun rebootRecovery() = runRecoveryCommand("reboot")
+    override fun runRecoveryCommand(command: String) {
+        val worker = engine ?: return
+        if (recoveryToolsBusy) return
+        recoveryToolsBusy = true
+        Thread({
+    val result = runCatching { worker.recoveryCommand(command) }
+        .getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+    handler.post { recoveryOutputState = result; recoveryToolsBusy = false; refreshRecoveryTools() }
+        }, "recovery-console").start()
+    }
+    override fun pickRecoveryFile() {
+        if (recoveryToolsBusy) return
+        recoveryFilePicker.launch(arrayOf("*/*"))
+    }
     override fun stop() = stopGuest()
     override fun forceStop() {
         val worker = engine ?: return
@@ -567,6 +697,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun endFakeCall() = modemCommand("remote-hangup", "on")
     override fun fakeSms(number: String, text: String) = modemCommand("incoming-sms", "$number|$text")
     override fun screenshot() = capture()
+    private fun openIosFiles() {
+        val summaries = devices
+        startActivity(Intent(this, AndroidDataActivity::class.java).apply {
+            putExtra(AndroidDataActivity.EXTRA_SOCKET, muxSocket.takeIf { status == "running" }.orEmpty())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_NAMES, summaries.map { it.name }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_DETAILS, summaries.map { it.subtitle }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_SELECTED, selected?.name.orEmpty())
+        })
+    }
     override fun navigate(screen: Screen) {
         when (screen) {
             Screen.HOME, Screen.FULLSCREEN -> { base = screen; overlay = null }
@@ -1179,7 +1318,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                     retainedPreparedOutput = ""
                     if (PreparationNote.read(this)?.optString("destination") == destination) PreparationNote.clear(this)
                     if (ipsw.startsWith(filesDir.absolutePath)) prep.ipswPath = ""
-                    getSharedPreferences("preparation-imports", MODE_PRIVATE).edit().putString("preparedImported", destination).remove("pendingPrepared").remove("ipsw").apply()
+                    val imports = getSharedPreferences("preparation-imports", MODE_PRIVATE).edit()
+                        .putString("preparedImported", destination).remove("pendingPrepared")
+                    imports.remove("ipsw")
+                    imports.apply()
                     refreshDevices(); releaseFirmware(); preparationOpen = false; prep.preparation = null; prep.step = PrepareStep.DEVICE
                     if (selected) {
                         setup.reset(firstRun = false); setup.created = name; setup.step = SetupStep.DONE; overlay = Screen.SETUP
@@ -1394,10 +1536,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             } else retained?.takeIf { it.isNotEmpty() }?.let { handler.post { workerEvidenceDelivery.deliver(evidenceGeneration) { error = it } } }
         }, "worker-retained-error").start()
     }
-    private fun startGuest(coldRecovery: Boolean = false, retainedRequest: GuestStartRequest? = null) {
+    private fun startGuest(coldRecovery: Boolean = false, bootMode: String = "normal", retainedRequest: GuestStartRequest? = null) {
         if (engineRestarting) return
         val request = retainedRequest ?: GuestStartRequest(
-            selected?.id ?: run { error = "Select a device"; status = "stopped"; return }, coldRecovery)
+            selected?.id ?: run { error = "Select a device"; status = "stopped"; return }, coldRecovery, bootMode)
         // Preserve the exact record and explicit recovery choice across worker
         // disposal/rebinding; later device-list refreshes cannot change the request.
         pendingGuestRequest = request
@@ -1432,7 +1574,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                     if (result.isEmpty()) AppLog.i("Guest tools updated for ${request.recordId.take(8)} to ${tools.name}") else AppLog.w("Guest tools not updated: $result")
                 } } catch (failure: Exception) { AppLog.e("Guest tools not updated", failure) }
                 AppLog.i("Starting ${request.recordId.take(8)}" + if (request.coldRecovery) " (recovering retained state)" else "")
-                val b = if (request.coldRecovery) worker.recoverStart(request.recordId) else worker.start(request.recordId)
+                val b = when {
+                    request.bootMode != "normal" -> worker.startBootMode(request.recordId, request.bootMode)
+                    request.coldRecovery -> worker.recoverStart(request.recordId)
+                    else -> worker.start(request.recordId)
+                }
                 handler.post { if (engine?.asBinder() == worker.asBinder()) error = b.getString("error") ?: "" }
             }
             catch (failure: Exception) { handler.post {

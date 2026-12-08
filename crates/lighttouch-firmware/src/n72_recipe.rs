@@ -122,6 +122,15 @@ pub(crate) fn file_record(c: &Context, name: &str) -> Result<Value> {
     Ok(json!({"path": name, "sha256": files::sha256_file(&c.file(name))?}))
 }
 
+/// Optional boot-stage assets are recorded when the IPSW supplied a decryptable component.
+fn optional_file_record(c: &Context, name: &str) -> Result<Value> {
+    if c.file(name).is_file() {
+        file_record(c, name)
+    } else {
+        Ok(Value::Null)
+    }
+}
+
 pub(crate) fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() {
         return None;
@@ -434,7 +443,7 @@ impl N72Board {
         let mut modes = Vec::new();
         if opt("jailbreak") == Some(true) {
             let bootstrap = c.cydia.clone().ok_or_else(|| crate::internal!("jailbreak: no Cydia bootstrap"))?;
-            let jb = crate::cydia::install_jailbreak(ed, &bootstrap, tools)?;
+            let jb = crate::cydia::install_jailbreak(ed, &bootstrap, tools, false)?;
             report.insert("afc2".into(), json!(jb.afc2));
             report.insert("cydia".into(), json!(jb.cydia));
             modes = jb.modes;
@@ -535,17 +544,14 @@ impl Board for N72Board {
     fn shipped(&self) -> Vec<String> {
         let mut v = vec!["nor.bin".to_string(), "gid-blobs.bin".to_string()];
         if self.major >= 3 {
-            v.push("iBoot.bin".into());
+            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into(), "iBSS.recovery.img3".into(), "iBEC.recovery.img3".into(), "recoverymode.img3".into()]);
         }
         v
     }
 
     fn check(&mut self, c: &mut Context) -> Result<()> {
-        // Cydia's first boot installs Substrate, whose launchd hook (cynject from /etc/launchd.conf) then hangs
-        // launchctl on every later boot of this machine (docs/TODO.md): no jailbreak on the 2G until that is solved.
-        if self.recipe.option("jailbreak") == Some(true) {
-            return Err(crate::unsupported!("{}: no jailbreak on the iPod touch 2G yet", c.e().id));
-        }
+        // The 2G uses the Cydia + AFC2 bootstrap without MobileSubstrate. Substrate's
+        // cynject launchd hook hangs launchctl on later boots of this machine.
         self.bootrom = bootrom_path(c.o.bootrom.as_deref(), &c.o.helper_path);
         if self.data_protection {
             if self.bootrom.is_none() {
@@ -649,6 +655,94 @@ impl Board for N72Board {
         std::fs::write(c.file("gid-blobs.bin"), blobs)?;
         if major >= 3 {
             std::fs::write(c.file("iBoot.bin"), &iboot)?;
+            // Keep the decrypted early-boot stages beside iBoot. Recovery/DFU wiring in
+            // the engine consumes these as separate assets; normal boot remains unchanged.
+            for name in ["iBSS.bin", "iBEC.bin"] {
+                let source = c.dec_file(name)?;
+                if source.is_file() {
+                    std::fs::copy(&source, c.file(name))?;
+                    self.derived.insert(
+                        format!("{}_available", name.trim_end_matches(".bin").to_ascii_lowercase()),
+                        json!(true),
+                    );
+                } else {
+                    self.derived.insert(
+                        format!("{}_available", name.trim_end_matches(".bin").to_ascii_lowercase()),
+                        json!(false),
+                    );
+                }
+            }
+
+            // Keep the original, board-matched IMG3 iBSS from the user's restore IPSW.
+            // iBSS.bin above is the decrypted DATA payload for the normal QEMU boot path;
+            // it is not a signed IMG3 container suitable for the S5L8720 SecureROM upload.
+            let recovery_member = components
+                .get("iBSS")
+                .ok_or_else(|| crate::unsupported!("{}: the IPSW manifest has no iBSS component", e.id))?;
+            let recovery_name = recovery_member.rsplit('/').next().unwrap_or(recovery_member);
+            if !recovery_name.starts_with("iBSS.n72ap.") {
+                return Err(crate::unsupported!(
+                    "{}: refusing Recovery iBSS for unexpected board/component {}",
+                    e.id, recovery_member
+                ));
+            }
+            let recovery_image = ipsw.read(recovery_member)?;
+            img3::tags(&recovery_image)?;
+            std::fs::write(c.file("iBSS.recovery.img3"), &recovery_image)?;
+            self.derived.insert("recovery_ibss_member".into(), json!(recovery_member));
+            self.derived.insert("recovery_ibss_available".into(), json!(true));
+
+            // Retain the original board-matched iBEC IMG3 too. This is the next signed
+            // boot stage after iBSS has enumerated as Recovery; never substitute iBEC.bin,
+            // which is only the decrypted DATA payload used by the emulator's normal boot.
+            let ibec_member = components
+                .get("iBEC")
+                .ok_or_else(|| crate::unsupported!("{}: the IPSW manifest has no iBEC component", e.id))?;
+            let ibec_name = ibec_member.rsplit('/').next().unwrap_or(ibec_member);
+            if !ibec_name.starts_with("iBEC.n72ap.") {
+                return Err(crate::unsupported!(
+                    "{}: refusing Recovery iBEC for unexpected board/component {}",
+                    e.id, ibec_member
+                ));
+            }
+            let ibec_image = ipsw.read(ibec_member)?;
+            img3::tags(&ibec_image)?;
+            std::fs::write(c.file("iBEC.recovery.img3"), &ibec_image)?;
+            self.derived.insert("recovery_ibec_member".into(), json!(ibec_member));
+            self.derived.insert("recovery_ibec_available".into(), json!(true));
+
+            // The iBEC display loader needs a plaintext IMG3 resource. Decrypt only
+            // the board/build-matched RecoveryMode DATA using its catalog IV/key, then
+            // rebuild the container without the now-invalid KBAG/SHSH/CERT tags.
+            let all_flash_names = ipsw.names()?;
+            let exact_picture = "recoverymode.s5l8720x.img3";
+            let picture_member = all_flash_names
+                .iter()
+                .find(|member| member.starts_with(&self.prefix)
+                    && member.rsplit('/').next() == Some(exact_picture))
+                .or_else(|| all_flash_names.iter().find(|member| {
+                    member.starts_with(&self.prefix)
+                        && member.ends_with(".img3")
+                        && member.rsplit('/').next().is_some_and(|name| name.starts_with("recoverymode"))
+                }))
+                .cloned()
+                .ok_or_else(|| crate::unsupported!(
+                    "{}: the IPSW has no board-local recoverymode IMG3 in {}", e.id, self.prefix
+                ))?;
+            let picture_image = ipsw.read(&picture_member)?;
+            img3::tags(&picture_image)?;
+            let picture_key = e.key_for_path(&picture_member)?;
+            let picture_iv = picture_key.iv.as_deref().and_then(crate::entry::from_hex)
+                .ok_or_else(|| Error::new(Code::KeyMissing, format!("{}: no IV for RecoveryMode", e.id)))?;
+            let picture_aes_key = crate::entry::from_hex(&picture_key.key)
+                .ok_or_else(|| Error::new(Code::KeyMissing, format!("{}: no key for RecoveryMode", e.id)))?;
+            let picture_plain = img3::decrypt(&picture_image, &picture_iv, &picture_aes_key, false)?;
+            let picture_unencrypted = img3::unencrypted_recovery(&picture_image, &picture_plain)?;
+            std::fs::write(c.file("recoverymode.img3"), &picture_unencrypted)?;
+            self.derived.insert("recoverymode_member".into(), json!(picture_member));
+            self.derived.insert("recoverymode_encrypted_source".into(), json!(true));
+            self.derived.insert("recoverymode_unencrypted_bytes".into(), json!(picture_unencrypted.len()));
+            self.derived.insert("recoverymode_available".into(), json!(true));
         }
         Ok(())
     }
@@ -744,11 +838,21 @@ impl Board for N72Board {
         machine.insert("bt-mac".into(), json!(bt));
         machine.insert("ecid".into(), json!(ecid));
         Ok(json!({
-            "inputs": {"kernelcache": self.kc_member, "iboot": "iBoot.bin", "all_flash": self.prefix},
+            "inputs": {
+                "kernelcache": self.kc_member, "iboot": "iBoot.bin",
+                "ibss": if self.major >= 3 { "iBSS.bin" } else { "" },
+                "ibec": if self.major >= 3 { "iBEC.bin" } else { "" },
+                "all_flash": self.prefix
+            },
             "outputs": {
                 "nand": {"pages": c.nand_hashes.len()},
                 "nor": file_record(c, "nor.bin")?,
                 "iboot": if self.major >= 3 { file_record(c, "iBoot.bin")? } else { Value::Null },
+                "ibss": if self.major >= 3 { optional_file_record(c, "iBSS.bin")? } else { Value::Null },
+                "ibec": if self.major >= 3 { optional_file_record(c, "iBEC.bin")? } else { Value::Null },
+                "recovery_ibss": if self.major >= 3 { optional_file_record(c, "iBSS.recovery.img3")? } else { Value::Null },
+                "recovery_ibec": if self.major >= 3 { optional_file_record(c, "iBEC.recovery.img3")? } else { Value::Null },
+                "recoverymode": if self.major >= 3 { optional_file_record(c, "recoverymode.img3")? } else { Value::Null },
                 "gid_blobs": file_record(c, "gid-blobs.bin")?,
             },
             "derived": Value::Object(self.derived.clone()),

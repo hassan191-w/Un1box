@@ -79,6 +79,74 @@ pub fn decrypt(d: &[u8], iv: &[u8], key: &[u8], plain_tail: bool) -> Result<Vec<
 }
 
 /// AES-CBC decryption without padding; `buf` must be whole blocks. 16, 24 or 32-byte keys.
+/// Rebuild a Recovery-mode IMG3 around decrypted DATA. This is only for the display
+/// resource (ident/TYPE = "recm"), not for executable boot-chain images.
+pub fn unencrypted_recovery(d: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+    if d.len() < 0x14 || d[0..4] != [0x33, 0x67, 0x6D, 0x49] {
+        return Err(crate::unsupported!("not an IMG3 Recovery picture"));
+    }
+    // IMG3 may be embedded in a larger IPSW/member buffer. Trust the declared
+    // container length only after checking that it is within the supplied bytes.
+    let full = u32le(d, 4) as usize;
+    if full < 0x14 || full > d.len() || &d[16..20] != b"mcer" {
+        return Err(crate::unsupported!("Recovery IMG3 has an invalid header or ident (expected little-endian recm (mcer))"));
+    }
+
+    let mut out = d[..0x14].to_vec();
+    let mut off = 0x14usize;
+    let mut saw_data = false;
+    let mut saw_type = false;
+    while off < full {
+        if off + 12 > full {
+            return Err(crate::unsupported!("truncated IMG3 tag header"));
+        }
+        let total = u32le(d, off + 4) as usize;
+        let data_len = u32le(d, off + 8) as usize;
+        if total < 12 || off + total > full || data_len > total - 12 {
+            return Err(crate::unsupported!("invalid IMG3 tag length"));
+        }
+        let magic = &d[off..off + 4];
+        let name: String = magic.iter().rev().map(|&b| b as char).collect();
+        match name.as_str() {
+            "KBAG" | "SHSH" | "CERT" => {}
+            "DATA" => {
+                if saw_data {
+                    return Err(crate::unsupported!("Recovery IMG3 has duplicate DATA tags"));
+                }
+                saw_data = true;
+                let padded = (plaintext.len() + 3) & !3;
+                let tag_total = 12usize.checked_add(padded)
+                    .ok_or_else(|| crate::unsupported!("Recovery DATA tag is too large"))?;
+                out.extend_from_slice(magic);
+                out.extend_from_slice(&(tag_total as u32).to_le_bytes());
+                out.extend_from_slice(&(plaintext.len() as u32).to_le_bytes());
+                out.extend_from_slice(plaintext);
+                out.resize(out.len() + padded - plaintext.len(), 0);
+            }
+            "TYPE" => {
+                let tag_data = &d[off + 12..off + 12 + data_len];
+                if !(tag_data.starts_with(b"mcer") || tag_data.starts_with(b"recm")) {
+                    return Err(crate::unsupported!("Recovery IMG3 TYPE tag is not recm"));
+                }
+                saw_type = true;
+                out.extend_from_slice(&d[off..off + total]);
+            }
+            _ => out.extend_from_slice(&d[off..off + total]),
+        }
+        off += total;
+    }
+    if !saw_data || !saw_type {
+        return Err(crate::unsupported!("Recovery IMG3 is missing DATA or TYPE=recm"));
+    }
+    let full_size = u32::try_from(out.len())
+        .map_err(|_| crate::unsupported!("Recovery IMG3 exceeds 4 GiB"))?;
+    let data_size = full_size - 0x14;
+    out[4..8].copy_from_slice(&full_size.to_le_bytes());
+    out[8..12].copy_from_slice(&data_size.to_le_bytes());
+    out[12..16].copy_from_slice(&0u32.to_le_bytes());
+    Ok(out)
+}
+
 pub fn aes_cbc_decrypt(buf: &[u8], iv: &[u8], key: &[u8]) -> Result<Vec<u8>> {
     use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
     if iv.len() != 16 || buf.len() % 16 != 0 {
@@ -174,6 +242,49 @@ pub mod img2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tag(magic: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let padded = (data.len() + 3) & !3;
+        let mut out = Vec::new();
+        out.extend_from_slice(magic);
+        out.extend_from_slice(&((12 + padded) as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+        out.resize(12 + padded, 0);
+        out
+    }
+
+    #[test]
+    fn recovery_rewrap_removes_encryption_and_stale_signature() {
+        let mut d = vec![0x33, 0x67, 0x6D, 0x49];
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(b"mcer");
+        d.extend_from_slice(&tag(b"EPYT", b"mcer"));
+        d.extend_from_slice(&tag(b"KBAG", &[1; 40]));
+        d.extend_from_slice(&tag(b"ATAD", &[2; 16]));
+        d.extend_from_slice(&tag(b"HSHS", &[3; 32]));
+        d.extend_from_slice(&tag(b"TREC", &[4; 12]));
+        let full = d.len() as u32;
+        d[4..8].copy_from_slice(&full.to_le_bytes());
+        d[8..12].copy_from_slice(&(full - 0x14).to_le_bytes());
+
+        let plain = b"decoded-recovery-image";
+        // A valid IMG3 may be supplied from a larger buffer with trailing bytes.
+        let mut source_with_trailing = d.clone();
+        source_with_trailing.extend_from_slice(b"trailing");
+        let rebuilt = unencrypted_recovery(&source_with_trailing, plain).unwrap();
+        let parsed = tags(&rebuilt).unwrap();
+        assert!(!parsed.contains_key("KBAG"));
+        assert!(!parsed.contains_key("SHSH"));
+        assert!(!parsed.contains_key("CERT"));
+        assert_eq!(payload(&rebuilt).unwrap(), plain);
+        assert_eq!(&rebuilt[16..20], b"mcer");
+        assert_eq!(u32le(&rebuilt, 4) as usize, rebuilt.len());
+        assert_eq!(u32le(&rebuilt, 8) as usize, rebuilt.len() - 0x14);
+        assert_eq!(u32le(&rebuilt, 12), 0);
+    }
 
     #[test]
     fn tags_and_plaintext_payload() {

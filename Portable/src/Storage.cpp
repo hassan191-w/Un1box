@@ -1,7 +1,11 @@
 #include "Internal.hpp"
+#include "BootMode.hpp"
 #include "Carrier.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
 #include <fcntl.h>
 #include <fstream>
 #ifdef __linux__
@@ -1733,6 +1737,118 @@ static fs::path live_image_store(const fs::path &base, const fs::path &state) {
     return live;
 }
 }  // namespace lt
+static bool prepare_n72_recovery_nor(std::string &nor) {
+    constexpr size_t nvram = 0xFC000;
+    constexpr size_t bank_size = 0x2000;
+    constexpr size_t common_begin = nvram + 0x30;
+    constexpr size_t common_end = nvram + 0x820;
+    if (nor.size() < nvram + bank_size || nor[nvram] != 0x5A ||
+        nor.compare(nvram + 4, 5, "nvram") != 0 ||
+        nor.compare(nvram + 0x24, 6, "common") != 0)
+        return false;
+
+    static constexpr char from[] = "auto-boot=true";
+    static constexpr char to[] = "auto-boot=false";
+    const size_t offset = nor.find(from, common_begin);
+    if (offset == std::string::npos || offset + sizeof(from) - 1 > common_end ||
+        nor[common_end - 1] != '\0')
+        return false;
+    // Move only the used common-variable bytes (including the final NUL), not
+    // the whole partition: the next CHRP partition begins exactly at common_end.
+    const size_t source = offset + sizeof(from) - 1;
+    const size_t last_used = nor.find_last_not_of('\0', common_end - 1);
+    if (last_used == std::string::npos || source > last_used + 1 || last_used + 2 > common_end)
+        return false;
+    std::memmove(nor.data() + offset + sizeof(to) - 1,
+                 nor.data() + source, last_used + 2 - source);
+    std::memcpy(nor.data() + offset, to, sizeof(to) - 1);
+
+    uLong sum = adler32(0L, Z_NULL, 0);
+    sum = adler32(sum, reinterpret_cast<const Bytef *>(nor.data() + nvram + 0x14),
+                  static_cast<uInt>(bank_size - 0x14));
+    const uint32_t checksum = static_cast<uint32_t>(sum);
+    for (unsigned i = 0; i < 4; ++i)
+        nor[nvram + 0x10 + i] = static_cast<char>((checksum >> (8 * i)) & 0xFF);
+    return true;
+}
+
+// K48's 1 MiB NOR stores two 8 KiB CHRP NVRAM banks at 0xFC000 and
+// 0xFE000. The generated iPad1 image initializes both identically; patch both
+// valid copies so iBoot cannot select an older auto-boot=true bank after a
+// generation rollover. Each bank has its own Adler32 over bytes [0x14, 0x2000).
+static bool prepare_k48_recovery_nor(std::string &nor) {
+    constexpr size_t first_bank = 0xFC000;
+    constexpr size_t bank_size = 0x2000;
+    constexpr size_t common_begin = 0x30;
+    constexpr size_t common_end = 0x820;
+    if (nor.size() < first_bank + 2 * bank_size)
+        return false;
+
+    bool patched_any = false;
+    for (size_t bank = first_bank; bank < first_bank + 2 * bank_size; bank += bank_size) {
+        if (static_cast<unsigned char>(nor[bank]) != 0x5A ||
+            nor.compare(bank + 4, 5, "nvram") != 0 ||
+            static_cast<unsigned char>(nor[bank + 0x20]) != 0x70 ||
+            nor.compare(bank + 0x24, 6, "common") != 0)
+            return false;
+
+        uLong sum = adler32(0L, Z_NULL, 0);
+        sum = adler32(sum, reinterpret_cast<const Bytef *>(nor.data() + bank + 0x14),
+                      static_cast<uInt>(bank_size - 0x14));
+        uint32_t stored = 0;
+        for (unsigned i = 0; i < 4; ++i)
+            stored |= static_cast<uint32_t>(static_cast<unsigned char>(nor[bank + 0x10 + i])) << (8 * i);
+        if (stored != static_cast<uint32_t>(sum))
+            return false;
+
+        const size_t begin = bank + common_begin;
+        const size_t end = bank + common_end;
+        if (nor[end - 1] != '\0')
+            return false;
+        auto find_variable = [&](const char *name) {
+            const size_t length = std::strlen(name);
+            const size_t found = nor.find(name, begin);
+            if (found == std::string::npos || found + length >= end ||
+                (found > begin && nor[found - 1] != '\0') || nor[found + length] != '\0')
+                return std::string::npos;
+            return found;
+        };
+        const size_t on = find_variable("auto-boot=true");
+        const size_t off = find_variable("auto-boot=false");
+        size_t offset = std::string::npos;
+        bool needs_patch = false;
+        if (on != std::string::npos) {
+            offset = on;
+            needs_patch = true;
+        } else if (off != std::string::npos) {
+            offset = off;
+        } else {
+            return false;
+        }
+
+        if (needs_patch) {
+            static constexpr char from[] = "auto-boot=true";
+            static constexpr char to[] = "auto-boot=false";
+            const size_t source = offset + sizeof(from) - 1;
+            const size_t last_used = nor.find_last_not_of('\0', end - 1);
+            if (last_used == std::string::npos || source > last_used + 1 || last_used + 2 > end)
+                return false;
+            // Grow the variable by one byte without crossing into the next CHRP partition.
+            std::memmove(nor.data() + offset + sizeof(to) - 1,
+                         nor.data() + source, last_used + 2 - source);
+            std::memcpy(nor.data() + offset, to, sizeof(to) - 1);
+        }
+
+        sum = adler32(0L, Z_NULL, 0);
+        sum = adler32(sum, reinterpret_cast<const Bytef *>(nor.data() + bank + 0x14),
+                      static_cast<uInt>(bank_size - 0x14));
+        const uint32_t checksum = static_cast<uint32_t>(sum);
+        for (unsigned i = 0; i < 4; ++i)
+            nor[bank + 0x10 + i] = static_cast<char>((checksum >> (8 * i)) & 0xFF);
+        patched_any = true;
+    }
+    return patched_any;
+}
 lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, const char *const **argv, lt_error *e) {
     return lt::guard(e, [&] {
         lt::require(d && argc && argv, "null boot output");
@@ -1742,6 +1858,17 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         const std::string board = d->lock.at("board").string();
         const auto route = lt::boot_route(board, d->lock);
         const bool n72 = route.family == lt::BootFamily::S5L8720, s5l8900 = route.family == lt::BootFamily::S5L8900;
+        const bool k48 = board == "k48ap" && route.strategy == "iboot";
+        // Boot-mode requests are made by the Android worker before Native.start(). Keep the
+        // request in the boot argv itself: QEMU's machine initializer must not depend on
+        // inheriting a process environment variable after native startup.
+        const char *requested_boot_mode = std::getenv("IT_BOOT_MODE");
+        const std::string boot_mode = requested_boot_mode ? requested_boot_mode : "normal";
+        lt::require(boot_mode == "normal" || boot_mode == "recovery" || boot_mode == "dfu",
+                    "IT_BOOT_MODE must be normal, recovery or dfu");
+        lt::require(lt::boot_mode_supported(board, route.strategy, boot_mode),
+                    "Recovery is supported for N72 and K48 iBoot firmware; N18/N81 KBoot do not expose it, and DFU remains N72-only",
+                    LT_UNSUPPORTED);
         // The iPhone 5 (Light Touch for Mac's BootRecipe.iPhone5): no die-id option, its Wi-Fi a USB
         // HSIC device given the identity's MAC, its modem's IMEI a -global, and multi-threaded TCG for its two cores.
         const bool a6 = board == "n42ap";
@@ -1753,6 +1880,44 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         for (const auto &output : route.outputs)
             lt::require(lt::fs::is_regular_file(d->base / output.second), "base missing " + output.second);
         const bool nor = lt::fs::is_regular_file(d->base / "nor.bin");
+        std::string nor_input = (d->base / "nor.bin").string();
+        std::string nor_writable = (d->state / "nor.bin").string();
+        if (n72 && boot_mode == "dfu") {
+            // DFU must enter SecureROM: preserve the NOR metadata but blank LLB/iBoot.
+            std::string blanked_nor = lt::read_file(d->base / "nor.bin");
+            lt::require(lt::prepare_n72_secure_rom_nor(blanked_nor),
+                        "N72 NOR image is too small for the SecureROM DFU layout");
+            const auto boot_nor = d->state / "boot-mode-nor.bin";
+            const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
+            lt::atomic_write(boot_nor, blanked_nor);
+            lt::atomic_write(boot_nor_rw, blanked_nor);
+            nor_input = boot_nor.string();
+            nor_writable = boot_nor_rw.string();
+        } else if (n72 && boot_mode == "recovery") {
+            // Recovery boots the same decrypted iBoot.bin as normal startup, but
+            // uses an isolated full NOR copy with auto-boot disabled.
+            std::string recovery_nor = lt::read_file(d->base / "nor.bin");
+            lt::require(prepare_n72_recovery_nor(recovery_nor),
+                        "N72 Recovery NOR has no valid NVRAM auto-boot=true entry");
+            const auto boot_nor = d->state / "boot-mode-nor.bin";
+            const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
+            lt::atomic_write(boot_nor, recovery_nor);
+            lt::atomic_write(boot_nor_rw, recovery_nor);
+            nor_input = boot_nor.string();
+            nor_writable = boot_nor_rw.string();
+        } else if (k48 && boot_mode == "recovery") {
+            // K48's native iBoot route reads the complete NOR. Both 8 KiB NVRAM
+            // banks are validated and set to auto-boot=false in an isolated copy.
+            std::string recovery_nor = lt::read_file(d->base / "nor.bin");
+            lt::require(prepare_k48_recovery_nor(recovery_nor),
+                        "K48 Recovery NOR has invalid NVRAM banks or no auto-boot variable");
+            const auto boot_nor = d->state / "boot-mode-nor.bin";
+            const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
+            lt::atomic_write(boot_nor, recovery_nor);
+            lt::atomic_write(boot_nor_rw, recovery_nor);
+            nor_input = boot_nor.string();
+            nor_writable = boot_nor_rw.string();
+        }
         auto escape = [](const std::string &s) {
             std::string o;
             for (char b : s) {
@@ -1770,10 +1935,18 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         auto option = [&](const std::string &k, const std::string &v) { machine += "," + k + "=" + escape(v); };
         if (n72) {
             option("boot-args", "amfi_allow_any_signature=1 cs_enforcement_disable=1");
-            option("direct-iboot", route.strategy == "iboot" ? (d->base / "iBoot.bin").string() : "");
+            // Normal and Recovery use the known-working decrypted iBoot shortcut.
+            // DFU deliberately disables it and boots the emulated SecureROM.
+            option("direct-iboot", boot_mode != "dfu" && route.strategy == "iboot"
+                                      ? (d->base / "iBoot.bin").string() : "");
             option("direct-llb", "");
             option("bootrom", c->bootrom_path);
-            option("nor", (d->base / "nor.bin").string());
+            if (boot_mode != "normal") {
+                option("usb-attached", "on");
+                std::fprintf(stderr, "[IT_BOOT] requested=%s direct-iBoot=%s\\n",
+                             boot_mode.c_str(), boot_mode == "dfu" ? "off (SecureROM)" : "on");
+            }
+            option("nor", nor_input);
             if (!image_store)
                 option("nandrw", (d->state / "nand").string());
             option("gid-blobs", (d->base / "gid-blobs.bin").string());
@@ -1791,6 +1964,8 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
                 option("gid-blobs", (d->base / "gid-blobs.bin").string());
             }
             option("nand-overlay", (d->state / "nand").string());
+            if (k48 && boot_mode == "recovery")
+                option("usb-attached", "on");
             if (lt::fs::exists(d->base / "identity.json")) {
                 auto identity = lt::parse(lt::read_file(d->base / "identity.json"));
                 if (const auto *mac = identity.find("wifi-mac"); a6 && mac && mac->kind == lt::Json::String)
@@ -1812,7 +1987,7 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         option("nand", image_store ? lt::live_image_store(d->base / "nand", d->state).string() : (d->base / "nand").string());
         // The S5L8900's NOR is a pflash drive (below); the others' a machine property.
         if (nor && !s5l8900)
-            option("nor-rw", (d->state / "nor.bin").string());
+            option("nor-rw", nor_writable);
         std::string package =
             c->guest_package_path && *c->guest_package_path ? c->guest_package_path : lt::prepared_guest_package(d);
         if (!package.empty())

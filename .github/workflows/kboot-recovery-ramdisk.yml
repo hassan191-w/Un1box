@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: kboot-recovery-ramdisk-${{ matrix.target }}
+  group: kboot-recovery-ramdisk-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -128,7 +128,7 @@ jobs:
       - name: Upload non-firmware validation report
         uses: actions/upload-artifact@v4
         with:
-          name: kboot-recovery-report-${{ inputs.target }}
+          name: kboot-recovery-report-${{ matrix.target }}
           path: .work/report/recovery-ramdisk.json
           if-no-files-found: error
           retention-days: 14

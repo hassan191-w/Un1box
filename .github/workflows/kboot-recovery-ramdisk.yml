@@ -1,4 +1,5 @@
 name: Prepare KBoot Recovery ramdisk
+# Triggered after workflow registration on the default branch.
 
 on:
   workflow_dispatch:

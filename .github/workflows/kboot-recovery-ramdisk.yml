@@ -10,6 +10,7 @@ on:
       - "crates/lighttouch-firmware/src/recovery_assets.rs"
       - "crates/lighttouch-firmware/src/k48_recipe.rs"
       - "crates/lighttouch-firmware/src/kboot.rs"
+      - "crates/lighttouch-firmware/examples/recovery-kboot-candidate.rs"
       - "Portable/firmware/firmware-catalog.json"
   workflow_dispatch:
     inputs:

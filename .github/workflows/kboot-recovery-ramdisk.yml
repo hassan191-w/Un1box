@@ -2,6 +2,15 @@ name: Prepare KBoot Recovery ramdisk
 # Triggered after workflow registration on the default branch.
 
 on:
+  push:
+    branches:
+      - fix/inprocess-irecovery-upload
+    paths:
+      - ".github/workflows/kboot-recovery-ramdisk.yml"
+      - "crates/lighttouch-firmware/src/recovery_assets.rs"
+      - "crates/lighttouch-firmware/src/k48_recipe.rs"
+      - "crates/lighttouch-firmware/src/kboot.rs"
+      - "Portable/firmware/firmware-catalog.json"
   workflow_dispatch:
     inputs:
       target:

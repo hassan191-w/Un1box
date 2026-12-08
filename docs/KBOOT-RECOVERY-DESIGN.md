@@ -86,3 +86,10 @@ This is deliberately only the structural stage. It does not decrypt an IPSW Rest
 prove the source component belongs to the selected board/build, inspect Recovery launch services,
 or prove that the resulting userspace boots under KBoot. It is not yet called by the N18/N81
 preparation recipe, and no Recovery artifact is produced or admitted by this change.
+
+
+## Extraction helper update
+
+`recovery_assets::prepare_restore_ramdisk` now connects the existing IPSW component resolver, IMG3/AES decryptor, UDIF HFS extractor, and raw-HFS validator. It first verifies the IPSW board/build against the selected catalog entry, requires the RestoreRamDisk component to have actually been decrypted, extracts its HFS/HFSX volume, and returns the structural report with SHA-256. It fails closed when the component is absent, its key is unavailable, or the image/container is unsupported.
+
+The ramdisk decrypt cache now uses the component basename, matching the existing keybag consumer. Positive and negative tests cover the basename helper. The extraction helper is not yet called from the normal preparation recipe, and no target-specific Recovery image or `kboot-recovery.bin` has been generated or boot-tested.

@@ -128,9 +128,9 @@ GitHub Actions run [47956902524](https://github.com/hassan191-w/Un1box/actions/r
 
 | Target | Raw HFS+ bytes | Allocation block | Blocks | Files | Folders | Raw HFS+ SHA-256 |
 |---|---:|---:|---:|---:|---:|---|
-| N18AP / 9B206 | 9,953,280 | 4,096 | 2,430 | 167 | 72 | `059f88ee1062ae4857020aecc677bfd384efe67ff58c0750c88dbb38af26b773` |
-| N81AP / 10B329 | 17,207,296 | 4,096 | 4,201 | 147 | 71 | `cbcfedc43604d27028a17c4f88337359345daafdbed8baa2fc62eac3e5a87f14` |
-| N81AP / 10B500 | 9,953,280 | 4,096 | 2,430 | 167 | 72 | `a550dc6839c850d51d34381293ebf1723878d530eff4097b6a12a6865d91d2ac` |
+| N18AP / 9B206 | 17,207,296 | 4,096 | 4,201 | 147 | 71 | `cbcfedc43604d27028a17c4f88337359345daafdbed8baa2fc62eac3e5a87f14` |
+| N81AP / 10B329 | 9,953,280 | 4,096 | 2,430 | 167 | 72 | `a550dc6839c850d51d34381293ebf1723878d530eff4097b6a12a6865d91d2ac` |
+| N81AP / 10B500 | 9,953,280 | 4,096 | 2,430 | 167 | 72 | `059f88ee1062ae4857020aecc677bfd384efe67ff58c0750c88dbb38af26b773` |
 
 These values are the extracted raw HFS+ images, not the compressed IPSWs. The raw images were deliberately not published as artifacts; only compact reports were retained. The run proves successful decryption/extraction and structural HFS+ validation for these three exact builds. It does not prove that the Recovery userspace has all KBoot-required launch components or that XNU boots it as `md0`.
 
@@ -162,3 +162,16 @@ The normal A4/S5L8920 preparation recipe now has a separate candidate-output pat
 - No Recovery boot-mode selection or UI availability was enabled. N18/N81 Recovery remains fail-closed until a full preparation run produces the candidate and a guest boot test confirms the expected userspace starts.
 
 The change compiled successfully and the complete `lighttouch-firmware` test job passed in Actions run [47958136087](https://github.com/hassan191-w/Un1box/actions/runs/47958136087). This is a compile/unit-test result only: the full preparation recipe has not yet been run end-to-end for these three IPSWs, and no `kboot-recovery.bin` artifact or successful guest boot is claimed yet.
+
+
+## Candidate KBoot CI results (2026-12-08)
+
+Actions run [47959338820](https://github.com/hassan191-w/Un1box/actions/runs/47959338820) completed successfully for all three targets after correcting the workflow's candidate-builder argument invocation. Each job passed IPSW checksum verification, firmwarekit build, RestoreRamDisk decryption/HFS extraction, userspace-file gate, KBoot candidate generation, metadata-report upload, and workspace cleanup.
+
+| Target | Raw HFS+ bytes | Raw HFS+ SHA-256 | Candidate bytes | Candidate SHA-256 | Userspace gate |
+|---|---:|---|---:|---|---|
+| N18AP / 9B206 | 17,207,296 | `cbcfedc43604d27028a17c4f88337359345daafdbed8baa2fc62eac3e5a87f14` | 27,067,456 | `bdbae7c6dc790b4e7ad21f6a0cde716cef3fd345c4b536e5059c8f70bcad0100` | passed |
+| N81AP / 10B329 | 9,953,280 | `a550dc6839c850d51d34381293ebf1723878d530eff4097b6a12a6865d91d2ac` | 23,767,104 | `f832b94bb4a09889fe5d6f465b32894d771ebd54ff73adf6faae3dd23ed61b15` | passed |
+| N81AP / 10B500 | 9,953,280 | `059f88ee1062ae4857020aecc677bfd384efe67ff58c0750c88dbb38af26b773` | 23,763,008 | `3c5867d2fa4a40de87a570f0b8d3e801ced3747af5f2b836c9a810dc00a4ceae` | passed |
+
+The earlier table above had the three extracted-image results assigned to the wrong target rows; the corrected mapping here is confirmed by both the run's target-specific JSON reports and its job logs. Candidate reports are marked `candidate-built-not-boot-tested`. The candidate binaries and Apple firmware payloads were not uploaded; only metadata reports were retained. This is a successful build/structural gate, not a guest boot test. N18/N81 Recovery UI and boot-mode admission remain disabled until the guest reaches the expected restore userspace under KBoot.

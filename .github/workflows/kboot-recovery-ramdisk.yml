@@ -47,18 +47,21 @@ jobs:
               echo "id=n18ap-9B206" >> "$GITHUB_OUTPUT"
               echo "url=https://secure-appldnld.apple.com/iOS5.1.1/041-4300.20120427.WvgGq/iPod3,1_5.1.1_9B206_Restore.ipsw" >> "$GITHUB_OUTPUT"
               echo "sha1=a0be8559d32c2553a5ec66c6f745214fdc686fec" >> "$GITHUB_OUTPUT"
+              echo "sha256=45ac2643a34fdeffb74028d78bc1f574e942e1c07cb58f681f61c500a8851dab" >> "$GITHUB_OUTPUT"
               echo "bytes=687617414" >> "$GITHUB_OUTPUT"
               ;;
             n81ap-10B329)
               echo "id=n81ap-10B329" >> "$GITHUB_OUTPUT"
               echo "url=https://secure-appldnld.apple.com/iOS6.1/091-2655.20130319.Wyt54/iPod4,1_6.1.3_10B329_Restore.ipsw" >> "$GITHUB_OUTPUT"
               echo "sha1=c9c8efb5663b8ab5faece095cefd03aa7d499f5e" >> "$GITHUB_OUTPUT"
+              echo "sha256=3aef9596ecd6a025f716c0af995c07299d65b6d646a96df904aba616c3ebcf13" >> "$GITHUB_OUTPUT"
               echo "bytes=888906964" >> "$GITHUB_OUTPUT"
               ;;
             n81ap-10B500)
               echo "id=n81ap-10B500" >> "$GITHUB_OUTPUT"
               echo "url=https://secure-appldnld.apple.com/iOS6.1/031-3211.20140221.Placef/iPod4,1_6.1.6_10B500_Restore.ipsw" >> "$GITHUB_OUTPUT"
               echo "sha1=693bb78c8f6baf4186f7797bf3a0ef7d3b18255e" >> "$GITHUB_OUTPUT"
+              echo "sha256=1f6096c3298c87172f431e4924a4cf3c53298e5920f4b6c817929aa32d90c5ff" >> "$GITHUB_OUTPUT"
               echo "bytes=888894104" >> "$GITHUB_OUTPUT"
               ;;
             *)
@@ -67,11 +70,12 @@ jobs:
               ;;
           esac
 
-      - name: Download IPSW from Apple and verify exact size and SHA-1
+      - name: Download IPSW from Apple and verify exact size, SHA-1, and SHA-256
         shell: bash
         env:
           IPSW_URL: ${{ steps.firmware.outputs.url }}
           EXPECTED_SHA1: ${{ steps.firmware.outputs.sha1 }}
+          EXPECTED_SHA256: ${{ steps.firmware.outputs.sha256 }}
           EXPECTED_BYTES: ${{ steps.firmware.outputs.bytes }}
         run: |
           set -euo pipefail
@@ -80,9 +84,11 @@ jobs:
             --output .work/firmware.ipsw "$IPSW_URL"
           actual_bytes="$(stat -c '%s' .work/firmware.ipsw)"
           actual_sha1="$(sha1sum .work/firmware.ipsw | cut -d ' ' -f 1)"
+          actual_sha256="$(sha256sum .work/firmware.ipsw | cut -d ' ' -f 1)"
           test "$actual_bytes" = "$EXPECTED_BYTES"
           test "$actual_sha1" = "$EXPECTED_SHA1"
-          echo "Apple IPSW download verified: $actual_bytes bytes; SHA-1 matches catalog."
+          test "$actual_sha256" = "$EXPECTED_SHA256"
+          echo "Apple IPSW download verified: $actual_bytes bytes; SHA-1 and SHA-256 match pinned values."
 
       - name: Build firmwarekit CLI
         run: cargo build --locked --release -p lighttouch-firmware --bin firmwarekit

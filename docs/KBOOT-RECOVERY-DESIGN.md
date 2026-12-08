@@ -175,3 +175,28 @@ Actions run [47959338820](https://github.com/hassan191-w/Un1box/actions/runs/479
 | N81AP / 10B500 | 9,953,280 | `059f88ee1062ae4857020aecc677bfd384efe67ff58c0750c88dbb38af26b773` | 23,763,008 | `3c5867d2fa4a40de87a570f0b8d3e801ced3747af5f2b836c9a810dc00a4ceae` | passed |
 
 The earlier table above had the three extracted-image results assigned to the wrong target rows; the corrected mapping here is confirmed by both the run's target-specific JSON reports and its job logs. Candidate reports are marked `candidate-built-not-boot-tested`. The candidate binaries and Apple firmware payloads were not uploaded; only metadata reports were retained. This is a successful build/structural gate, not a guest boot test. N18/N81 Recovery UI and boot-mode admission remain disabled until the guest reaches the expected restore userspace under KBoot.
+
+
+## Candidate container self-check and guest-test gate (2026-12-08)
+
+The ephemeral candidate builder now performs additional format-level checks immediately after writing `kboot-recovery.bin`:
+
+- The file must end with the KBoot `K48KBOOT` trailer.
+- The trailer's declared image-payload length must be non-zero and remain before the trailer.
+- The exact extracted raw HFS+ ramdisk bytes must occur inside the declared KBoot image payload.
+- The report records `kboot_trailer: valid`, `ramdisk_embedded: true`, and the declared payload length.
+
+This guards against an empty/truncated candidate or a candidate that accidentally omitted the intended ramdisk. It remains a container-integrity check, not evidence that XNU accepts the memory map, mounts `md0`, or reaches restore `launchd`. The new verifier is being compiled/tested in Actions run [47960165451](https://github.com/hassan191-w/Un1box/actions/runs/47960165451); the candidate workflow must also be rerun against this verifier before its reports can be treated as the new gate.
+
+### Guest test requirements
+
+The repository's Linux runtime documents a QEMU KBoot route for N81 that consumes `kboot.bin` plus matching prepared base/assets. The firmware-only CI job currently does not build or launch that QEMU guest; it cleans the IPSW and candidate payload after producing metadata. A valid guest test therefore needs a separate isolated runtime lane with:
+
+1. The exact target's fully prepared base and matching ARMv7 guest package.
+2. The exact `kboot-recovery.bin` injected as the KBoot boot input without changing the normal boot image.
+3. A fresh writable state and isolated QEMU worker.
+4. Captured serial/guest diagnostics and a bounded startup deadline.
+5. Positive evidence that the restore userspace reaches `launchd` and its expected restore services, not merely QEMU process startup or a visible boot logo.
+6. Clean guest shutdown and state/lease cleanup.
+
+The current Linux runtime documentation explicitly describes the n81 prepared KBoot route; it does not yet provide a retained N18 Recovery guest-boot acceptance run. Do not infer N18 guest support from the firmware builder's N18 DeviceTree support alone. Until a matching QEMU machine route and the guest evidence above exist for each target, all three Recovery modes remain unavailable and the PR remains draft.

@@ -121,3 +121,17 @@ This confirms catalog metadata and key-field shape only. It does not prove that 
 The current code path is: verify `Restore.plist` product/build/board → select the board's `RestoreRamDisk` component from `BuildManifest.plist` (or the legacy `Restore.plist` mapping) → decrypt the IMG3 DATA payload using the catalog IV/key → parse the resulting DMG as UDIF → expand supported raw/zero/zlib/ADC chunks → extract the HFS/HFSX partition → validate the raw HFS+ catalog. No additional LZSS stage is applied to the RestoreRamDisk component by this path; LZSS is used for the kernelcache. Unsupported UDIF chunk formats fail closed.
 
 The preparation helper now preflights the exact component's IV/key lengths, avoids treating an old output file as the result of a failed extraction, and has a catalog regression test for all three target entries. Actual IPSW-based preparation and bootability remain unverified until the three firmware images are available and tested.
+
+## First real IPSW extraction results (2026-12-08)
+
+GitHub Actions run [47956902524](https://github.com/hassan191-w/Un1box/actions/runs/47956902524) completed successfully for all three exact target IPSWs. Each job downloaded the Apple-hosted IPSW, verified its pinned byte count, SHA-1 and SHA-256, built `firmwarekit`, decrypted the board/build-matched `RestoreRamDisk`, extracted the HFS+ volume, validated its catalog/root folder and SHA-256, uploaded a metadata-only JSON report, and removed the IPSW/decrypted working directory.
+
+| Target | Raw HFS+ bytes | Allocation block | Blocks | Files | Folders | Raw HFS+ SHA-256 |
+|---|---:|---:|---:|---:|---:|---|
+| N18AP / 9B206 | 9,953,280 | 4,096 | 2,430 | 167 | 72 | `059f88ee1062ae4857020aecc677bfd384efe67ff58c0750c88dbb38af26b773` |
+| N81AP / 10B329 | 17,207,296 | 4,096 | 4,201 | 147 | 71 | `cbcfedc43604d27028a17c4f88337359345daafdbed8baa2fc62eac3e5a87f14` |
+| N81AP / 10B500 | 9,953,280 | 4,096 | 2,430 | 167 | 72 | `a550dc6839c850d51d34381293ebf1723878d530eff4097b6a12a6865d91d2ac` |
+
+These values are the extracted raw HFS+ images, not the compressed IPSWs. The raw images were deliberately not published as artifacts; only compact reports were retained. The run proves successful decryption/extraction and structural HFS+ validation for these three exact builds. It does not prove that the Recovery userspace has all KBoot-required launch components or that XNU boots it as `md0`.
+
+A follow-up CI pass now also emits a JSONL HFS path/metadata inventory for each image. This inventory is metadata-only and is intended to identify the Recovery launch/init files before attempting to create a `kboot-recovery.bin`. Normal `kboot.bin` generation and N18/N81 Recovery admission remain unchanged until that audit and a guest boot test pass.

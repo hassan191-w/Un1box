@@ -536,6 +536,27 @@ fn seed_data(args: &[String]) -> Result<(), String> {
     ed.commit().map_err(e)
 }
 
+/// Prepare and structurally validate the exact IPSW RestoreRamDisk for one supported KBoot Recovery target.
+fn recovery_ramdisk(args: &[String]) -> Result<(), String> {
+    use lighttouch_firmware::recovery_assets;
+    let entry = Entry::load_from_catalog(
+        &PathBuf::from(required(args, "--catalog")?),
+        &required(args, "--id")?,
+    ).map_err(|e| e.to_string())?;
+    let ipsw = Ipsw::open(&PathBuf::from(required(args, "--ipsw")?))
+        .map_err(|e| e.to_string())?;
+    let decrypted_dir = PathBuf::from(required(args, "--decrypted-dir")?);
+    let out = PathBuf::from(required(args, "--out")?);
+    let started = std::time::Instant::now();
+    let report = recovery_assets::prepare_restore_ramdisk(
+        &ipsw, &entry, &decrypted_dir, &out, &|line| eprintln!("{line}"),
+    ).map_err(|e| e.to_string())?;
+    println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
+    eprintln!("RestoreRamDisk extracted and structurally validated in {:.1} s; this does not prove guest bootability",
+        started.elapsed().as_secs_f64());
+    Ok(())
+}
+
 fn kboot(args: &[String]) -> Result<(), String> {
     use lighttouch_firmware::{identity::UnitIdentity, kboot};
     let dec = PathBuf::from(required(args, "--decrypted")?);
@@ -628,9 +649,11 @@ fn main() -> ExitCode {
         Some("build-n45-nor") => build_n45_nor(&args[1..]),
         Some("seed-data") => seed_data(&args[1..]),
         Some("fit-survey") => fit_survey::run(&args[1..]),
+        Some("recovery-ramdisk") => recovery_ramdisk(&args[1..]),
         Some("kboot") => kboot(&args[1..]),
         Some("k48-iboot") => k48_iboot(&args[1..]),
         _ => {
+            eprintln!("usage: firmwarekit recovery-ramdisk --catalog FILE --id ID --ipsw FILE --decrypted-dir DIR --out RAW_HFS");
             eprintln!("usage: firmwarekit decrypt --catalog FILE --id ID --ipsw FILE --out DIR [--no-rootfs]");
             return ExitCode::from(64);
         }

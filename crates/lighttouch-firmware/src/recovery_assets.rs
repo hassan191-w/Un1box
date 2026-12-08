@@ -216,6 +216,16 @@ mod target_tests {
             assert_eq!(key.len(), 64, "{id} AES key must be 32-byte hex");
             assert!(iv.bytes().all(|b| b.is_ascii_hexdigit()), "{id} IV hex");
             assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{id} key hex");
+
+            // Exercise the same basename lookup used by prepare_restore_ramdisk, not just
+            // the JSON shape. A catalog key with a plausible name but a mismatched filename
+            // must not pass this regression test.
+            let parsed: Entry = serde_json::from_value(e.clone()).unwrap();
+            let member = format!("Firmware/dfu/{}", ramdisk["file"].as_str().unwrap());
+            let resolved = parsed.key_for_path(&member).unwrap();
+            assert_eq!(resolved.file, ramdisk["file"].as_str().unwrap(), "{id} key path");
+            assert_eq!(resolved.iv.as_deref(), Some(iv), "{id} IV resolution");
+            assert_eq!(resolved.key, key, "{id} AES key resolution");
         }
     }
 }

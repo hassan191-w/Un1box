@@ -72,6 +72,9 @@ pub struct K48Board {
     built: Option<system_edits::Built>,
     gid_components: Vec<String>,
     ramdisk: Option<String>,
+    /// Structural report for the exact-build KBoot Recovery candidate, if this target is in scope.
+    recovery_report: Option<crate::recovery_assets::RawHfsReport>,
+    recovery_target: bool,
     ident: Option<UnitIdentity>,
     /// The keybag and seal one-shots' limit: it_seal waits out the first boot's data migration (6.1.6's took about 2
     /// minutes under TCG), and 7.x's launchd starts our daemons about 170 s in, so every release gets 900 s.
@@ -109,6 +112,8 @@ impl K48Board {
             built: None,
             gid_components: Vec::new(),
             ramdisk: None,
+            recovery_report: None,
+            recovery_target: matches!(e.id.as_str(), "n18ap-9B206" | "n81ap-10B329" | "n81ap-10B500"),
             ident: None,
             oneshot_timeout: 900.0,
         })
@@ -290,6 +295,10 @@ impl Board for K48Board {
     fn shipped(&self) -> Vec<String> {
         if self.iboot {
             vec!["iBoot.bin".into(), "nor.bin".into(), "gid-blobs.bin".into()]
+        } else if self.recovery_target && self.kboot_nor() {
+            vec!["kboot.bin".into(), "kboot-recovery.bin".into(), "nor.bin".into()]
+        } else if self.recovery_target {
+            vec!["kboot.bin".into(), "kboot-recovery.bin".into()]
         } else if self.kboot_nor() {
             vec!["kboot.bin".into(), "nor.bin".into()]
         } else {
@@ -343,6 +352,27 @@ impl Board for K48Board {
             self.gid_components = k48iboot::write_boot_files(&c.ipsw()?, c.e(), c.decrypted()?, ident, &args, &c.o.out, &log)?;
         } else {
             kboot::write(c.decrypted()?, &c.file("kboot.bin"), ident, &args, None, boot_kernel.as_deref())?;
+            if self.recovery_target {
+                // Build a separate guest-local Recovery candidate from this exact IPSW's RestoreRamDisk.
+                // It reuses the same kernelcache, DeviceTree, and synthetic identity as normal boot.
+                // This does not enable Recovery mode; admission remains disabled until a guest boot is proven.
+                let ipsw = c.ipsw()?;
+                let decrypted = c.decrypted()?.to_path_buf();
+                let raw_recovery = c.work.join("recovery-ramdisk.raw.hfs");
+                let report = crate::recovery_assets::prepare_restore_ramdisk(
+                    &ipsw, c.e(), &decrypted, &raw_recovery, &|line| eprintln!("{line}"),
+                )?;
+                kboot::write(
+                    &decrypted,
+                    &c.file("kboot-recovery.bin"),
+                    ident,
+                    kboot::DEFAULT_BOOT_ARGS,
+                    Some(&raw_recovery),
+                    None,
+                )?;
+                let _ = std::fs::remove_file(&raw_recovery);
+                self.recovery_report = Some(report);
+            }
             if self.kboot_nor() && !self.data_protection {
                 std::fs::write(c.file("nor.bin"), vec![0xFFu8; 1 << 20])?;
             }
@@ -521,6 +551,9 @@ impl Board for K48Board {
             }
         } else {
             outputs.insert("kboot".into(), file_record(c, "kboot.bin")?);
+            if self.recovery_report.is_some() {
+                outputs.insert("kboot_recovery".into(), file_record(c, "kboot-recovery.bin")?);
+            }
             outputs.insert("nor".into(), if self.kboot_nor() { file_record(c, "nor.bin")? } else { Value::Null });
         }
         let helper = &c.o.helper_path;
@@ -537,6 +570,11 @@ impl Board for K48Board {
             "inputs": {
                 "kernelcache": "kernelcache.mach", "devicetree": "DeviceTree.bin",
                 "restore_ramdisk": self.ramdisk.clone().map(Value::String).unwrap_or(Value::Null),
+                "kboot_recovery_ramdisk": self.recovery_report.as_ref().map(|r| json!({
+                    "format": r.format, "bytes": r.bytes, "volume_bytes": r.volume_bytes,
+                    "block_size": r.block_size, "total_blocks": r.total_blocks,
+                    "file_count": r.file_count, "folder_count": r.folder_count, "sha256": r.sha256,
+                })).unwrap_or(Value::Null),
                 "mbr": {"sha256": files::sha256_file(mbr)?}, "stash": Value::Null,
             },
             "identity": {"die_id": self.die_id()},

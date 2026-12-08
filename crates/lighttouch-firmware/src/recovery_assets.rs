@@ -47,6 +47,18 @@ pub fn prepare_restore_ramdisk(
         .ok_or_else(|| crate::unsupported!("{}: IPSW has no RestoreRamDisk component", entry.id))?;
     let decrypted_name = crate::decrypt::ramdisk_output_name(member)?;
 
+    // Fail before touching the decrypt cache when the catalog entry does not contain a complete
+    // AES key pair for this exact RestoreRamDisk member.
+    let ramdisk_key = entry.key_for_path(member)?;
+    let iv = ramdisk_key.iv.as_deref().and_then(crate::entry::from_hex);
+    let key = crate::entry::from_hex(&ramdisk_key.key);
+    if iv.as_ref().map(Vec::len) != Some(16) || key.as_ref().map(Vec::len) != Some(32) {
+        return Err(crate::unsupported!(
+            "{}: RestoreRamDisk catalog entry must have a 16-byte IV and 32-byte AES key",
+            entry.id
+        ));
+    }
+
     let decrypted = crate::decrypt::decrypt(ipsw, entry, decrypted_dir, false, log)?;
     if !decrypted.files.iter().any(|name| name == &decrypted_name) {
         return Err(crate::unsupported!(
@@ -54,8 +66,15 @@ pub fn prepare_restore_ramdisk(
         ));
     }
     let decrypted_path = decrypted_dir.join(decrypted_name);
-    if let Some(parent) = raw_hfs_out.parent() {
+    if let Some(parent) = raw_hfs_out.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
+    }
+    // Never let a previous successful image survive a failed extraction and be mistaken for
+    // the current IPSW's Recovery RAM disk.
+    match std::fs::remove_file(raw_hfs_out) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
     }
     crate::udif::extract_rootfs(&decrypted_path, raw_hfs_out)?;
     validate_raw_hfs(raw_hfs_out)
@@ -169,6 +188,34 @@ mod target_tests {
         }
         for id in ["n72ap-7E18", "n72ap-8C148", "n90ap-8C148", "n88ap-9B206", "n18ap-8C148"] {
             assert!(!is_supported_kboot_recovery_target(&entry(id)), "{id}");
+        }
+    }
+
+    #[test]
+    fn requested_catalog_entries_have_exact_restore_ramdisk_keys() {
+        let catalog: serde_json::Value = serde_json::from_str(include_str!("../../../Portable/firmware/firmware-catalog.json")).unwrap();
+        let entries = catalog["entries"].as_array().unwrap();
+        let expected = [
+            ("n18ap-9B206", "n18ap", "iPod3,1", "5.1.1", "9B206"),
+            ("n81ap-10B329", "n81ap", "iPod4,1", "6.1.3", "10B329"),
+            ("n81ap-10B500", "n81ap", "iPod4,1", "6.1.6", "10B500"),
+        ];
+        for (id, board, product, version, build) in expected {
+            let matches: Vec<_> = entries.iter().filter(|e| e["id"] == id).collect();
+            assert_eq!(matches.len(), 1, "catalog must contain exactly one {id}");
+            let e = matches[0];
+            assert_eq!(e["board"], board, "{id} board");
+            assert_eq!(e["product_type"], product, "{id} product");
+            assert_eq!(e["version"], version, "{id} version");
+            assert_eq!(e["build"], build, "{id} build");
+            let ramdisk = &e["keys"]["RestoreRamDisk"];
+            assert!(ramdisk["file"].as_str().unwrap().ends_with(".dmg"), "{id} ramdisk filename");
+            let iv = ramdisk["iv"].as_str().unwrap();
+            let key = ramdisk["key"].as_str().unwrap();
+            assert_eq!(iv.len(), 32, "{id} IV must be 16-byte hex");
+            assert_eq!(key.len(), 64, "{id} AES key must be 32-byte hex");
+            assert!(iv.bytes().all(|b| b.is_ascii_hexdigit()), "{id} IV hex");
+            assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{id} key hex");
         }
     }
 }

@@ -2,9 +2,6 @@ name: Prepare KBoot Recovery ramdisk
 # Triggered after workflow registration on the default branch.
 
 on:
-  push:
-    branches:
-      - fix/inprocess-irecovery-upload
   workflow_dispatch:
     inputs:
       target:

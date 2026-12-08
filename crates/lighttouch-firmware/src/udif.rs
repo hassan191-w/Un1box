@@ -299,23 +299,29 @@ pub fn adc(input: &[u8], size: usize) -> Result<Vec<u8>> {
 
 /// (byte offset, byte length) of the Apple_HFS(X) partition in an Apple Partition Map.
 pub fn apm_hfs_slice(r: &[u8]) -> Result<(u64, u64)> {
-    if r.len() < 4 || r[0] != 0x45 || r[1] != 0x52 {
+    const BLOCK_SIZE: usize = 512;
+    const ENTRY_SIZE: usize = 512;
+    if r.len() < BLOCK_SIZE || &r[..2] != b"PM" {
         return Err(crate::unsupported!("not an Apple partition map"));
     }
-    let bs = ((r[2] as usize) << 8) | r[3] as usize;
-    if bs < 80 || r.len() < bs.checked_add(8).ok_or_else(|| crate::unsupported!("APM block size overflow"))? {
-        return Err(crate::unsupported!("truncated Apple partition map"));
-    }
-    let n = be32(r, bs + 4) as usize;
-    for i in 1..=n.max(1) {
-        let start = match bs.checked_mul(i) { Some(v) => v, None => break };
-        let end = match start.checked_add(bs) { Some(v) if v <= r.len() => v, _ => break };
+    let count = be32(r, 4) as usize;
+    for i in 1..=count {
+        let start = i.checked_mul(ENTRY_SIZE)
+            .ok_or_else(|| crate::unsupported!("APM entry offset overflow"))?;
+        let end = start.checked_add(ENTRY_SIZE)
+            .ok_or_else(|| crate::unsupported!("APM entry range overflow"))?;
+        if end > r.len() {
+            return Err(crate::unsupported!("truncated Apple partition map"));
+        }
         let e = &r[start..end];
+        if &e[..2] != b"PM" {
+            return Err(crate::unsupported!("invalid Apple partition map entry"));
+        }
         let kind = e[48..80].split(|&b| b == 0).next().unwrap_or(&[]);
         if kind == b"Apple_HFSX" || kind == b"Apple_HFS" {
-            let offset = (be32(e, 8) as u64).checked_mul(bs as u64)
+            let offset = (be32(e, 8) as u64).checked_mul(BLOCK_SIZE as u64)
                 .ok_or_else(|| crate::unsupported!("APM partition offset overflow"))?;
-            let length = (be32(e, 12) as u64).checked_mul(bs as u64)
+            let length = (be32(e, 12) as u64).checked_mul(BLOCK_SIZE as u64)
                 .ok_or_else(|| crate::unsupported!("APM partition length overflow"))?;
             if length == 0 || offset.checked_add(length).is_none() {
                 return Err(crate::unsupported!("invalid APM partition extent"));
@@ -403,7 +409,9 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
             let entries_lba = le64(&header, 72);
             let count = le32(&header, 80).max(1) as u64;
             let entry_size = le32(&header, 84).max(128) as u64;
-            let sectors = (count * entry_size).div_ceil(512);
+            let table_bytes = count.checked_mul(entry_size)
+                .ok_or_else(|| crate::unsupported!("GPT partition table size overflow"))?;
+            let sectors = table_bytes.div_ceil(512);
             let entries = image.read(entries_lba, sectors)?;
             gpt_hfs_slice(&header, &entries)?
         }
@@ -424,6 +432,19 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
 mod adc_tests {
     use super::{adc, UdifImage};
     use std::path::PathBuf;
+
+    #[test]
+    fn parses_standard_512_byte_apple_partition_map_entries() {
+        let mut map = vec![0u8; 3 * 512];
+        map[0..2].copy_from_slice(b"PM");
+        map[4..8].copy_from_slice(&2u32.to_be_bytes());
+        let entry = &mut map[512..1024];
+        entry[0..2].copy_from_slice(b"PM");
+        entry[8..12].copy_from_slice(&40u32.to_be_bytes());
+        entry[12..16].copy_from_slice(&120u32.to_be_bytes());
+        entry[48..58].copy_from_slice(b"Apple_HFS");
+        assert_eq!(super::apm_hfs_slice(&map).unwrap(), (40 * 512, 120 * 512));
+    }
 
     #[test]
     fn read_rejects_ranges_beyond_image_before_opening_source() {

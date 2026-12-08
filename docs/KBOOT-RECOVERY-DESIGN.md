@@ -93,3 +93,14 @@ preparation recipe, and no Recovery artifact is produced or admitted by this cha
 `recovery_assets::prepare_restore_ramdisk` now connects the existing IPSW component resolver, IMG3/AES decryptor, UDIF HFS extractor, and raw-HFS validator. It first verifies the IPSW board/build against the selected catalog entry, requires the RestoreRamDisk component to have actually been decrypted, extracts its HFS/HFSX volume, and returns the structural report with SHA-256. It fails closed when the component is absent, its key is unavailable, or the image/container is unsupported.
 
 The ramdisk decrypt cache now uses the component basename, matching the existing keybag consumer. Positive and negative tests cover the basename helper. The extraction helper is not yet called from the normal preparation recipe, and no target-specific Recovery image or `kboot-recovery.bin` has been generated or boot-tested.
+
+
+## Confirmed active scope
+
+This KBoot Recovery workstream is limited to exactly these virtual devices/builds:
+
+- iPod touch 3G (N18AP), iOS 5.1.1 / 9B206.
+- iPod touch 4G (N81AP), iOS 6.1.3 / 10B329.
+- iPod touch 4G (N81AP), iOS 6.1.6 / 10B500.
+
+The iPad 1 and iPod touch 2G Recovery paths are considered already handled by their separate existing implementation and are not targets for this work. iOS 2.1.1, iPhone 4, iPhone 3GS, and all other devices are explicitly out of scope. The preparation helper now admits only the three exact N18/N81 catalog IDs above and rejects other firmware IDs. Historical compatibility records remain in `docs/COMPATIBILITY.md`; they are not part of this KBoot Recovery task.

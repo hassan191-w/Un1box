@@ -124,11 +124,20 @@ jobs:
           echo
           echo "NOTE: HFS structure validation is not proof that the Recovery environment boots under KBoot."
 
+      - name: Inventory Recovery filesystem paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./target/release/firmwarekit hfs-list .work/RestoreRamDisk.raw.hfs > .work/report/recovery-files.jsonl
+          test -s .work/report/recovery-files.jsonl
+          echo "Recovery filesystem path inventory created (metadata only)."
       - name: Upload non-firmware validation report
         uses: actions/upload-artifact@v4
         with:
           name: kboot-recovery-report-${{ matrix.target }}
-          path: .work/report/recovery-ramdisk.json
+          path: |
+            .work/report/recovery-ramdisk.json
+            .work/report/recovery-files.jsonl
           if-no-files-found: error
           retention-days: 14
 

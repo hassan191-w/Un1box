@@ -129,6 +129,41 @@ jobs:
           ./target/release/firmwarekit hfs-list .work/RestoreRamDisk.raw.hfs > .work/report/recovery-files.jsonl
           test -s .work/report/recovery-files.jsonl
           echo "Recovery filesystem path inventory created (metadata only)."
+      - name: Check Recovery userspace boot files
+        shell: bash
+        env:
+          TARGET_ID: ${{ steps.firmware.outputs.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, sys
+          target = os.environ["TARGET_ID"]
+          board = "n18" if target.startswith("n18ap-") else "n81"
+          rows = [json.loads(line) for line in pathlib.Path(".work/report/recovery-files.jsonl").read_text().splitlines()]
+          by_path = {row["path"]: row for row in rows}
+          required = [
+              "sbin/launchd",
+              "private/etc/rc.boot",
+              "usr/local/bin/restored_external",
+              "usr/lib/dyld",
+              "System/Library/CoreServices/SystemVersion.plist",
+              f"usr/local/share/restore/options.{board}.plist",
+          ]
+          missing = [p for p in required if p not in by_path or by_path[p].get("size", 0) <= 0]
+          non_executable = [p for p in required[:4] if p in by_path and not (by_path[p].get("mode", 0) & 0o111)]
+          result = {
+              "target": target,
+              "required_files": required,
+              "missing_or_empty": missing,
+              "not_executable": non_executable,
+              "catalog_entries": len(rows),
+              "result": "passed" if not missing and not non_executable else "failed",
+          }
+          pathlib.Path(".work/report/recovery-userspace-check.json").write_text(json.dumps(result, indent=2) + "\\n")
+          print(json.dumps(result, indent=2))
+          if missing or non_executable:
+              sys.exit("Recovery userspace boot-file check failed")
+          PY
       - name: Upload non-firmware validation report
         uses: actions/upload-artifact@v4
         with:
@@ -136,6 +171,7 @@ jobs:
           path: |
             .work/report/recovery-ramdisk.json
             .work/report/recovery-files.jsonl
+            .work/report/recovery-userspace-check.json
           if-no-files-found: error
           retention-days: 14
 

@@ -302,19 +302,25 @@ pub fn apm_hfs_slice(r: &[u8]) -> Result<(u64, u64)> {
     if r.len() < 4 || r[0] != 0x45 || r[1] != 0x52 {
         return Err(crate::unsupported!("not an Apple partition map"));
     }
-    let bs = (r[2] as usize) << 8 | r[3] as usize;
-    if bs == 0 || r.len() < bs + 8 {
+    let bs = ((r[2] as usize) << 8) | r[3] as usize;
+    if bs < 80 || r.len() < bs.checked_add(8).ok_or_else(|| crate::unsupported!("APM block size overflow"))? {
         return Err(crate::unsupported!("truncated Apple partition map"));
     }
     let n = be32(r, bs + 4) as usize;
     for i in 1..=n.max(1) {
-        if bs * (i + 1) > r.len() {
-            continue;
-        }
-        let e = bs * i;
-        let kind = r[e + 48..e + 80].split(|&b| b == 0).next().unwrap_or(&[]);
+        let start = match bs.checked_mul(i) { Some(v) => v, None => break };
+        let end = match start.checked_add(bs) { Some(v) if v <= r.len() => v, _ => break };
+        let e = &r[start..end];
+        let kind = e[48..80].split(|&b| b == 0).next().unwrap_or(&[]);
         if kind == b"Apple_HFSX" || kind == b"Apple_HFS" {
-            return Ok((be32(r, e + 8) as u64 * bs as u64, be32(r, e + 12) as u64 * bs as u64));
+            let offset = (be32(e, 8) as u64).checked_mul(bs as u64)
+                .ok_or_else(|| crate::unsupported!("APM partition offset overflow"))?;
+            let length = (be32(e, 12) as u64).checked_mul(bs as u64)
+                .ok_or_else(|| crate::unsupported!("APM partition length overflow"))?;
+            if length == 0 || offset.checked_add(length).is_none() {
+                return Err(crate::unsupported!("invalid APM partition extent"));
+            }
+            return Ok((offset, length));
         }
     }
     Err(crate::unsupported!("no Apple_HFS(X) partition"))
@@ -330,17 +336,29 @@ fn gpt_hfs_slice(header: &[u8], entries: &[u8]) -> Result<(u64, u64)> {
     }
     let entry_size = le32(header, 84) as usize;
     let count = le32(header, 80) as usize;
-    if entry_size < 128 || entries.len() < entry_size * count {
+    let table_len = entry_size.checked_mul(count)
+        .ok_or_else(|| crate::unsupported!("GPT partition table size overflow"))?;
+    if entry_size < 128 || table_len > entries.len() {
         return Err(crate::unsupported!("invalid GPT partition table"));
     }
     for i in 0..count {
-        let e = &entries[i * entry_size..(i + 1) * entry_size];
+        let start = i.checked_mul(entry_size).ok_or_else(|| crate::unsupported!("GPT entry offset overflow"))?;
+        let end = start.checked_add(entry_size).ok_or_else(|| crate::unsupported!("GPT entry range overflow"))?;
+        let e = &entries[start..end];
         if e[..16] == APPLE_HFS {
             let first = le64(e, 32);
             let last = le64(e, 40);
-            if last >= first {
-                return Ok((first * 512, (last - first + 1) * 512));
+            if last < first {
+                return Err(crate::unsupported!("invalid GPT partition extent"));
             }
+            let offset = first.checked_mul(512).ok_or_else(|| crate::unsupported!("GPT partition offset overflow"))?;
+            let sectors = last.checked_sub(first).and_then(|n| n.checked_add(1))
+                .ok_or_else(|| crate::unsupported!("GPT partition length overflow"))?;
+            let length = sectors.checked_mul(512).ok_or_else(|| crate::unsupported!("GPT partition length overflow"))?;
+            if length == 0 || offset.checked_add(length).is_none() {
+                return Err(crate::unsupported!("invalid GPT partition extent"));
+            }
+            return Ok((offset, length));
         }
     }
     Err(crate::unsupported!("no Apple_HFS(X) partition in GPT"))
@@ -361,8 +379,9 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
     // A plain HFS+ volume inside a UDIF (no Apple partition map): 10.3.4's rootfs is one, and its
     // volume can start after a leading zero block or a GPT/APM, so find the HFS signature at the
     // first sector whose +1024 bytes are H+/HX.
-    let head = image.read(0, 4096)?;
-    for sector in 0..4096usize {
+    let probe_sectors = image.sector_count.min(4096);
+    let head = image.read(0, probe_sectors)?;
+    for sector in 0..usize::try_from(probe_sectors).unwrap_or(0) {
         let at = sector * 512 + 1024;
         if at + 2 > head.len() {
             break;
@@ -389,10 +408,15 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
             gpt_hfs_slice(&header, &entries)?
         }
     };
+    let end = off.checked_add(len).ok_or_else(|| crate::unsupported!("partition extent overflow"))?;
+    let image_bytes = image.sector_count.checked_mul(512).ok_or_else(|| crate::unsupported!("image size overflow"))?;
+    if len == 0 || end > image_bytes || off % 512 != 0 || len % 512 != 0 {
+        return Err(crate::unsupported!("partition extent exceeds image bounds"));
+    }
     let _ = std::fs::remove_file(out);
     let file = posio::create_sparse(out)?;
     file.set_len(len).map_err(|e| crate::internal!("cannot size {}: {e}", out.display()))?;
-    image.write_to(&file, off / 512..(off + len) / 512)
+    image.write_to(&file, off / 512..end / 512)
 }
 
 

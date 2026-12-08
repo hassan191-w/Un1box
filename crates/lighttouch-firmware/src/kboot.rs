@@ -946,6 +946,8 @@ fn a6_syscfg(
 }
 
 /// image + segments ("K48SEG\0\0", pa, len, flags bit 0 = zero-fill, data) + the 24-byte trailer.
+/// The final 24 bytes are "K48KBOOT" followed by little-endian load PA, entry PA, boot-args PA,
+/// and the byte length of the image payload (excluding appended segments and this trailer).
 pub fn bundle(img: &Image, segments: &[Segment]) -> Vec<u8> {
     let mut out = img.image.clone();
     for s in segments {

@@ -135,3 +135,18 @@ GitHub Actions run [47956902524](https://github.com/hassan191-w/Un1box/actions/r
 These values are the extracted raw HFS+ images, not the compressed IPSWs. The raw images were deliberately not published as artifacts; only compact reports were retained. The run proves successful decryption/extraction and structural HFS+ validation for these three exact builds. It does not prove that the Recovery userspace has all KBoot-required launch components or that XNU boots it as `md0`.
 
 A follow-up CI pass now also emits a JSONL HFS path/metadata inventory for each image. This inventory is metadata-only and is intended to identify the Recovery launch/init files before attempting to create a `kboot-recovery.bin`. Normal `kboot.bin` generation and N18/N81 Recovery admission remain unchanged until that audit and a guest boot test pass.
+
+## Recovery userspace inventory results
+
+The metadata-only inventories from Actions run [47957595426](https://github.com/hassan191-w/Un1box/actions/runs/47957595426) were inspected for all three builds. Each contains the same essential boot files with non-zero sizes and executable mode bits:
+
+- `sbin/launchd` — the userspace init process.
+- `private/etc/rc.boot` — the restore environment's early boot script.
+- `usr/local/bin/restored_external` — the restore service executable.
+- `usr/lib/dyld` — the dynamic linker.
+- `System/Library/CoreServices/SystemVersion.plist`.
+- The board-specific `usr/local/share/restore/options.n18.plist` or `options.n81.plist`.
+
+The inventories contained 216 catalog entries for N18AP and 237 for each N81 build. A separate check over all three inventories found none of the required paths missing or empty, and all four executable files had executable mode bits. The workflow now contains the same required-file check as a CI gate and includes its JSON result in the report artifact; that newly added gate still needs a fresh Actions run.
+
+This is stronger evidence that the extracted image is a real Apple restore userspace, but it is still not a KBoot boot test. The next implementation stage is to build a candidate `kboot-recovery.bin` using the same prepared kernelcache, DeviceTree, and device identity as normal boot, then test it under the matching N18/N81 guest machine. Do not enable the Recovery UI or claim a successful boot until that test proves the restore environment reaches its expected userspace.

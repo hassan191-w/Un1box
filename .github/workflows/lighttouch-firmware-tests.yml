@@ -30,5 +30,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
+      - name: Build firmwarekit CLI (including Recovery ramdisk command)
+        run: cargo build --locked -p lighttouch-firmware --bin firmwarekit
       - name: Run firmware crate tests
         run: cargo test --locked -p lighttouch-firmware

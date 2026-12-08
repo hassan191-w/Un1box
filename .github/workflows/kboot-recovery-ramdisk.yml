@@ -173,6 +173,22 @@ jobs:
           if missing or non_executable:
               sys.exit("Recovery userspace boot-file check failed")
           PY
+      - name: Build and measure ephemeral KBoot Recovery candidate
+        shell: bash
+        env:
+          TARGET_ID: ${{ steps.firmware.outputs.id }}
+        run: |
+          set -euo pipefail
+          cargo run --locked --release -p lighttouch-firmware --example recovery-kboot-candidate -- \\
+            --catalog Portable/firmware/firmware-catalog.json \\
+            --id "$TARGET_ID" \\
+            --decrypted-dir .work/decrypted \\
+            --ramdisk .work/RestoreRamDisk.raw.hfs \\
+            --out .work/candidates/kboot-recovery.bin \\
+            > .work/report/kboot-candidate.json
+          cat .work/report/kboot-candidate.json
+          echo "Candidate is measured only; it is not yet boot-tested and is never uploaded."
+
       - name: Upload non-firmware validation report
         uses: actions/upload-artifact@v4
         with:
@@ -181,6 +197,7 @@ jobs:
             .work/report/recovery-ramdisk.json
             .work/report/recovery-files.jsonl
             .work/report/recovery-userspace-check.json
+            .work/report/kboot-candidate.json
           if-no-files-found: error
           retention-days: 14
 

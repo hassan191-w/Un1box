@@ -173,9 +173,15 @@ mod target_tests {
     use crate::entry::Entry;
 
     fn entry(id: &str) -> Entry {
+        let (board, product_type, version, build) = match id {
+            "n18ap-9B206" => ("n18ap", "iPod3,1", "5.1.1", "9B206"),
+            "n81ap-10B329" => ("n81ap", "iPod4,1", "6.1.3", "10B329"),
+            "n81ap-10B500" => ("n81ap", "iPod4,1", "6.1.6", "10B500"),
+            _ => ("", "", "", ""),
+        };
         Entry {
-            id: id.into(), board: String::new(), product_type: String::new(),
-            version: String::new(), build: String::new(), released: None,
+            id: id.into(), board: board.into(), product_type: product_type.into(),
+            version: version.into(), build: build.into(), released: None,
             prerelease: None, prerelease_number: None, status: String::new(),
             status_note: None, media: None,
             source: crate::entry::Source { kind: String::new(), url: None, sha1: None,

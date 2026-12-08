@@ -28,6 +28,15 @@ pub const COMPONENTS: [(&str, &str); 7] = [
     ("Kernelcache", "KernelCache"),
 ];
 
+/// Stable flat output name for a decrypted IPSW ramdisk component. BuildManifest paths include
+/// directories, while consumers (including the keybag one-shot) address files in the decrypt cache by basename.
+fn ramdisk_output_name(member: &str) -> Result<String> {
+    let name = member.rsplit('/').next().unwrap_or("");
+    let stem = name.strip_suffix(".dmg").filter(|s| !s.is_empty())
+        .ok_or_else(|| crate::unsupported!("ramdisk component has no .dmg filename: {member}"))?;
+    Ok(format!("{stem}-ramdisk.dmg"))
+}
+
 pub struct Decrypted {
     pub plain_tail: bool,
     /// Component -> IPSW path.
@@ -118,7 +127,7 @@ pub fn decrypt(ipsw: &Ipsw, entry: &Entry, dir: &Path, rootfs: bool, log: &dyn F
             log(&format!("warning: {}: no key for {c} ({p}); skipped", entry.id));
             continue;
         }
-        let out = format!("{}-ramdisk.dmg", &p[..p.len() - 4]);
+        let out = ramdisk_output_name(p)?;
         std::fs::write(dir.join(&out), dec(p, plain_tail)?)?;
         files.push(out);
     }
@@ -149,4 +158,23 @@ pub fn decrypt(ipsw: &Ipsw, entry: &Entry, dir: &Path, rootfs: bool, log: &dyn F
         files.push("rootfs.dmg".to_string());
     }
     Ok(Decrypted { plain_tail, paths: comp, files })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ramdisk_output_name;
+
+    #[test]
+    fn ramdisk_output_uses_manifest_basename() {
+        assert_eq!(
+            ramdisk_output_name("Firmware/dfu/RestoreRamDisk.N81AP.dmg").unwrap(),
+            "RestoreRamDisk.N81AP-ramdisk.dmg"
+        );
+    }
+
+    #[test]
+    fn ramdisk_output_rejects_unexpected_member_names() {
+        assert!(ramdisk_output_name("Firmware/dfu/RestoreRamDisk").is_err());
+        assert!(ramdisk_output_name("Firmware/dfu/.dmg").is_err());
+    }
 }

@@ -422,7 +422,19 @@ pub fn extract_rootfs(dmg: &Path, out: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod adc_tests {
-    use super::adc;
+    use super::{adc, UdifImage};
+    use std::path::PathBuf;
+
+    #[test]
+    fn read_rejects_ranges_beyond_image_before_opening_source() {
+        let image = UdifImage {
+            path: PathBuf::from("nonexistent-udif-test-image"),
+            sector_count: 8,
+            chunks: Vec::new(),
+        };
+        assert!(image.read(7, 2).is_err());
+        assert!(image.read(u64::MAX, 2).is_err());
+    }
 
     #[test]
     fn literal_run_is_capped_at_requested_output_size() {

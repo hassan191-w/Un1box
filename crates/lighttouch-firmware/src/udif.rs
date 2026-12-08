@@ -75,8 +75,17 @@ impl UdifImage {
             return Err(crate::unsupported!("{name}: no koly trailer (not a UDIF image)"));
         }
         let data_fork = be64(&koly, 0x18);
-        let (xml_offset, xml_length) = (be64(&koly, 0xD8), be64(&koly, 0xE0) as usize);
+        let xml_offset = be64(&koly, 0xD8);
+        let xml_length_u64 = be64(&koly, 0xE0);
         let sector_count = be64(&koly, 0x1EC);
+        let trailer_start = end - 512;
+        let xml_end = xml_offset.checked_add(xml_length_u64)
+            .ok_or_else(|| crate::unsupported!("{name}: XML bounds overflow"))?;
+        let xml_length = usize::try_from(xml_length_u64)
+            .map_err(|_| crate::unsupported!("{name}: XML is too large"))?;
+        if sector_count == 0 || xml_offset > trailer_start || xml_end > trailer_start {
+            return Err(crate::unsupported!("{name}: invalid UDIF XML or sector bounds"));
+        }
         let mut xml = vec![0u8; xml_length];
         f.seek(SeekFrom::Start(xml_offset))?;
         f.read_exact(&mut xml).map_err(|_| crate::unsupported!("{name}: no blkx table"))?;
@@ -96,9 +105,12 @@ impl UdifImage {
                 return Err(crate::unsupported!("{name}: bad blkx entry"));
             }
             let first = be64(mish, 8);
-            let base = be64(mish, 24) + data_fork;
+            let base = be64(mish, 24).checked_add(data_fork)
+                .ok_or_else(|| crate::unsupported!("{name}: blkx data offset overflow"))?;
             let n = be32(mish, 200) as usize;
-            if mish.len() < 204 + 40 * n {
+            let table_len = n.checked_mul(40).and_then(|v| v.checked_add(204))
+                .ok_or_else(|| crate::unsupported!("{name}: blkx table size overflow"))?;
+            if mish.len() < table_len {
                 return Err(crate::unsupported!("{name}: truncated blkx entry"));
             }
             for i in 0..n {
@@ -119,13 +131,19 @@ impl UdifImage {
                 if sectors == 0 {
                     continue;
                 }
-                chunks.push(Chunk {
-                    kind,
-                    sector: first + be64(mish, c + 8),
-                    sectors,
-                    offset: base + be64(mish, c + 24),
-                    length: be64(mish, c + 32),
-                });
+                let sector = first.checked_add(be64(mish, c + 8))
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk sector overflow"))?;
+                let sector_end = sector.checked_add(sectors)
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk sector range overflow"))?;
+                let offset = base.checked_add(be64(mish, c + 24))
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk file offset overflow"))?;
+                let length = be64(mish, c + 32);
+                let file_end = offset.checked_add(length)
+                    .ok_or_else(|| crate::unsupported!("{name}: chunk file range overflow"))?;
+                if sector_end > sector_count || file_end > trailer_start {
+                    return Err(crate::unsupported!("{name}: chunk exceeds image bounds"));
+                }
+                chunks.push(Chunk { kind, sector, sectors, offset, length });
             }
         }
         chunks.sort_by_key(|c| c.sector);

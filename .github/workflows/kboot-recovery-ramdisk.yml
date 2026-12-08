@@ -179,13 +179,7 @@ jobs:
           TARGET_ID: ${{ steps.firmware.outputs.id }}
         run: |
           set -euo pipefail
-          cargo run --locked --release -p lighttouch-firmware --example recovery-kboot-candidate -- \\
-            --catalog Portable/firmware/firmware-catalog.json \\
-            --id "$TARGET_ID" \\
-            --decrypted-dir .work/decrypted \\
-            --ramdisk .work/RestoreRamDisk.raw.hfs \\
-            --out .work/candidates/kboot-recovery.bin \\
-            > .work/report/kboot-candidate.json
+          cargo run --locked --release -p lighttouch-firmware --example recovery-kboot-candidate -- --catalog Portable/firmware/firmware-catalog.json --id "$TARGET_ID" --decrypted-dir .work/decrypted --ramdisk .work/RestoreRamDisk.raw.hfs --out .work/candidates/kboot-recovery.bin > .work/report/kboot-candidate.json
           cat .work/report/kboot-candidate.json
           echo "Candidate is measured only; it is not yet boot-tested and is never uploaded."
 

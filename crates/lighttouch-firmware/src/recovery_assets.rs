@@ -19,6 +19,12 @@ pub struct RawHfsReport {
     pub sha256: String,
 }
 
+/// Only the two requested KBoot Recovery targets are admitted here. iPad 1 and iPod touch 2G
+/// use their already-established paths and are intentionally outside this preparation helper.
+fn is_supported_kboot_recovery_target(entry: &crate::entry::Entry) -> bool {
+    matches!(entry.id.as_str(), "n18ap-9B206" | "n81ap-10B329" | "n81ap-10B500")
+}
+
 /// Decrypt the matching IPSW RestoreRamDisk, extract its HFS/HFSX volume from the supported
 /// raw/UDIF container formats, and validate the resulting image before it can be used as md0.
 /// This deliberately fails if the catalog has no usable key or if the component is not present.
@@ -29,6 +35,11 @@ pub fn prepare_restore_ramdisk(
     raw_hfs_out: &Path,
     log: &dyn Fn(&str),
 ) -> Result<RawHfsReport> {
+    if !is_supported_kboot_recovery_target(entry) {
+        return Err(crate::unsupported!(
+            "{}: KBoot Recovery preparation is limited to iPod touch 3G 5.1.1 and iPod touch 4G 6.1.3/6.1.6", entry.id
+        ));
+    }
     let restore = crate::ipsw::RestoreInfo::read(ipsw)?;
     restore.verify(entry)?;
     let components = crate::ipsw::build_components(ipsw, &entry.board)?;
@@ -128,5 +139,36 @@ mod tests {
         std::fs::write(&path, image).unwrap();
         assert!(validate_raw_hfs(&path).is_err());
         let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::is_supported_kboot_recovery_target;
+    use crate::entry::Entry;
+
+    fn entry(id: &str) -> Entry {
+        Entry {
+            id: id.into(), board: String::new(), product_type: String::new(),
+            version: String::new(), build: String::new(), released: None,
+            prerelease: None, prerelease_number: None, status: String::new(),
+            status_note: None, media: None,
+            source: crate::entry::Source { kind: String::new(), url: None, sha1: None,
+                bytes: None, resource: None, mirrors: None, member: None,
+                archive_sha1: None, archive_bytes: None },
+            keys: Default::default(), recipe: None,
+            emulator: crate::entry::Emulator { min_protocol: 0 },
+            estimates: crate::entry::Estimates { prepared_bytes: 0, peak_bytes: 0, seconds: 0 },
+        }
+    }
+
+    #[test]
+    fn admits_only_the_requested_touch_3g_and_4g_builds() {
+        for id in ["n18ap-9B206", "n81ap-10B329", "n81ap-10B500"] {
+            assert!(is_supported_kboot_recovery_target(&entry(id)), "{id}");
+        }
+        for id in ["n72ap-7E18", "n72ap-8C148", "n90ap-8C148", "n88ap-9B206", "n18ap-8C148"] {
+            assert!(!is_supported_kboot_recovery_target(&entry(id)), "{id}");
+        }
     }
 }

@@ -104,3 +104,20 @@ This KBoot Recovery workstream is limited to exactly these virtual devices/build
 - iPod touch 4G (N81AP), iOS 6.1.6 / 10B500.
 
 The iPad 1 and iPod touch 2G Recovery paths are considered already handled by their separate existing implementation and are not targets for this work. iOS 2.1.1, iPhone 4, iPhone 3GS, and all other devices are explicitly out of scope. The preparation helper now admits only the three exact N18/N81 catalog IDs above and rejects other firmware IDs. Historical compatibility records remain in `docs/COMPATIBILITY.md`; they are not part of this KBoot Recovery task.
+
+
+## RestoreRamDisk catalog and extraction audit
+
+The checked-in `Portable/firmware/firmware-catalog.json` contains exactly one entry for each active KBoot Recovery target:
+
+| Entry | Product | Board | Build | RestoreRamDisk key material |
+|---|---|---|---|---|
+| `n18ap-9B206` | iPod3,1 / iOS 5.1.1 | `n18ap` | `9B206` | present; 16-byte IV and 32-byte AES key |
+| `n81ap-10B329` | iPod4,1 / iOS 6.1.3 | `n81ap` | `10B329` | present; 16-byte IV and 32-byte AES key |
+| `n81ap-10B500` | iPod4,1 / iOS 6.1.6 | `n81ap` | `10B500` | present; 16-byte IV and 32-byte AES key |
+
+This confirms catalog metadata and key-field shape only. It does not prove that the corresponding IPSW downloads match their catalog hashes, that every encrypted component decrypts successfully, or that the resulting Recovery environment boots.
+
+The current code path is: verify `Restore.plist` product/build/board → select the board's `RestoreRamDisk` component from `BuildManifest.plist` (or the legacy `Restore.plist` mapping) → decrypt the IMG3 DATA payload using the catalog IV/key → parse the resulting DMG as UDIF → expand supported raw/zero/zlib/ADC chunks → extract the HFS/HFSX partition → validate the raw HFS+ catalog. No additional LZSS stage is applied to the RestoreRamDisk component by this path; LZSS is used for the kernelcache. Unsupported UDIF chunk formats fail closed.
+
+The preparation helper now preflights the exact component's IV/key lengths, avoids treating an old output file as the result of a failed extraction, and has a catalog regression test for all three target entries. Actual IPSW-based preparation and bootability remain unverified until the three firmware images are available and tested.

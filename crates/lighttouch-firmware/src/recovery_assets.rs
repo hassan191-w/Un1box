@@ -43,6 +43,9 @@ pub fn prepare_restore_ramdisk(
         ));
     }
     let decrypted_path = decrypted_dir.join(decrypted_name);
+    if let Some(parent) = raw_hfs_out.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     crate::udif::extract_rootfs(&decrypted_path, raw_hfs_out)?;
     validate_raw_hfs(raw_hfs_out)
 }

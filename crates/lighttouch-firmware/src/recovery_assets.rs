@@ -19,6 +19,34 @@ pub struct RawHfsReport {
     pub sha256: String,
 }
 
+/// Decrypt the matching IPSW RestoreRamDisk, extract its HFS/HFSX volume from the supported
+/// raw/UDIF container formats, and validate the resulting image before it can be used as md0.
+/// This deliberately fails if the catalog has no usable key or if the component is not present.
+pub fn prepare_restore_ramdisk(
+    ipsw: &crate::ipsw::Ipsw,
+    entry: &crate::entry::Entry,
+    decrypted_dir: &Path,
+    raw_hfs_out: &Path,
+    log: &dyn Fn(&str),
+) -> Result<RawHfsReport> {
+    let restore = crate::ipsw::RestoreInfo::read(ipsw)?;
+    restore.verify(entry)?;
+    let components = crate::ipsw::build_components(ipsw, &entry.board)?;
+    let member = components.get("RestoreRamDisk")
+        .ok_or_else(|| crate::unsupported!("{}: IPSW has no RestoreRamDisk component", entry.id))?;
+    let decrypted_name = crate::decrypt::ramdisk_output_name(member)?;
+
+    let decrypted = crate::decrypt::decrypt(ipsw, entry, decrypted_dir, false, log)?;
+    if !decrypted.files.iter().any(|name| name == &decrypted_name) {
+        return Err(crate::unsupported!(
+            "{}: RestoreRamDisk was not decrypted (matching key may be unavailable)", entry.id
+        ));
+    }
+    let decrypted_path = decrypted_dir.join(decrypted_name);
+    crate::udif::extract_rootfs(&decrypted_path, raw_hfs_out)?;
+    validate_raw_hfs(raw_hfs_out)
+}
+
 /// Validate a *raw* HFS+/HFSX volume suitable for passing to the KBoot builder as md0.
 ///
 /// DMG/UDIF, partition maps, encrypted payloads, compressed streams, and truncated images are

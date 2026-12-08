@@ -2,6 +2,9 @@ name: Prepare KBoot Recovery ramdisk
 # Triggered after workflow registration on the default branch.
 
 on:
+  push:
+    branches:
+      - fix/inprocess-irecovery-upload
   workflow_dispatch:
     inputs:
       target:
@@ -29,7 +32,7 @@ concurrency:
 jobs:
   prepare:
     name: Verify and inspect ${{ matrix.target }}
-    if: github.event_name == 'pull_request' || matrix.target == inputs.target
+    if: github.event_name != 'workflow_dispatch' || matrix.target == inputs.target
     strategy:
       fail-fast: false
       matrix:

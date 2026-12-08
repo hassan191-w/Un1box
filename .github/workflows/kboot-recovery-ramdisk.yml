@@ -32,14 +32,10 @@ concurrency:
 jobs:
   prepare:
     name: Verify and inspect ${{ matrix.target }}
-    if: github.event_name != 'workflow_dispatch' || matrix.target == inputs.target
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - n18ap-9B206
-          - n81ap-10B329
-          - n81ap-10B500
+        target: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.target)) || fromJSON('["n18ap-9B206","n81ap-10B329","n81ap-10B500"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

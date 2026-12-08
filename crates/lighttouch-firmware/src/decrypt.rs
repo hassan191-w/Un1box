@@ -30,7 +30,7 @@ pub const COMPONENTS: [(&str, &str); 7] = [
 
 /// Stable flat output name for a decrypted IPSW ramdisk component. BuildManifest paths include
 /// directories, while consumers (including the keybag one-shot) address files in the decrypt cache by basename.
-fn ramdisk_output_name(member: &str) -> Result<String> {
+pub(crate) fn ramdisk_output_name(member: &str) -> Result<String> {
     let name = member.rsplit('/').next().unwrap_or("");
     let stem = name.strip_suffix(".dmg").filter(|s| !s.is_empty())
         .ok_or_else(|| crate::unsupported!("ramdisk component has no .dmg filename: {member}"))?;

@@ -81,6 +81,7 @@ pub mod posio;
 pub mod preinstall;
 pub mod prefs1x;
 pub mod progress;
+pub mod recovery_assets;
 pub mod rootfs_patch;
 pub mod sandbox_patch;
 pub mod setup;

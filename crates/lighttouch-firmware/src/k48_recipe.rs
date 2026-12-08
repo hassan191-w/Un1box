@@ -571,9 +571,9 @@ impl Board for K48Board {
                 "kernelcache": "kernelcache.mach", "devicetree": "DeviceTree.bin",
                 "restore_ramdisk": self.ramdisk.clone().map(Value::String).unwrap_or(Value::Null),
                 "kboot_recovery_ramdisk": self.recovery_report.as_ref().map(|r| json!({
-                    "format": r.format, "bytes": r.bytes, "volume_bytes": r.volume_bytes,
+                    "format": r.format.clone(), "bytes": r.bytes, "volume_bytes": r.volume_bytes,
                     "block_size": r.block_size, "total_blocks": r.total_blocks,
-                    "file_count": r.file_count, "folder_count": r.folder_count, "sha256": r.sha256,
+                    "file_count": r.file_count, "folder_count": r.folder_count, "sha256": r.sha256.clone(),
                 })).unwrap_or(Value::Null),
                 "mbr": {"sha256": files::sha256_file(mbr)?}, "stash": Value::Null,
             },

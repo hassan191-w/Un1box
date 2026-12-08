@@ -35,7 +35,9 @@ This is a KBoot-launched guest Recovery environment. It is not the same boot cha
 
 ## Current status
 
-Design documented only. The KBoot builder has RAM-disk support, but the project does not yet produce a matching Recovery root filesystem or a `kboot-recovery.bin` for these three targets. Therefore N18/N81 Recovery must remain disabled until those assets and the guest boot are tested.
+The preparation recipe now produces a separate `kboot-recovery.bin` candidate for exactly the three targets below, using the matching IPSW RestoreRamDisk extracted to raw HFS+, plus the target's prepared kernelcache, DeviceTree, and synthetic identity. The candidate is included in the prepared output list and its SHA-256 is recorded in `device.lock.json`; the raw ramdisk's structural metadata and SHA-256 are recorded under `inputs.kboot_recovery_ramdisk`.
+
+The native runtime still admits only the normal `kboot.bin` route for N18/N81. Recovery selection is deliberately disabled: candidate construction and file integrity checks do not prove that XNU can mount this restore userspace as `md0` or that its launch services complete under the guest machine. Do not enable Recovery mode or describe it as bootable until a matching guest boot succeeds for each target.
 
 
 ## Recovery asset admission contract
@@ -92,7 +94,7 @@ preparation recipe, and no Recovery artifact is produced or admitted by this cha
 
 `recovery_assets::prepare_restore_ramdisk` now connects the existing IPSW component resolver, IMG3/AES decryptor, UDIF HFS extractor, and raw-HFS validator. It first verifies the IPSW board/build against the selected catalog entry, requires the RestoreRamDisk component to have actually been decrypted, extracts its HFS/HFSX volume, and returns the structural report with SHA-256. It fails closed when the component is absent, its key is unavailable, or the image/container is unsupported.
 
-The ramdisk decrypt cache now uses the component basename, matching the existing keybag consumer. Positive and negative tests cover the basename helper. The extraction helper is not yet called from the normal preparation recipe, and no target-specific Recovery image or `kboot-recovery.bin` has been generated or boot-tested.
+The ramdisk decrypt cache now uses the component basename, matching the existing keybag consumer. Positive and negative tests cover the basename helper. The extraction helper is now called from the normal preparation recipe for the three exact targets. It generates a target-specific raw HFS Recovery ramdisk and a separate `kboot-recovery.bin` candidate; these artifacts are measured and recorded in the preparation lock. They have not yet been guest-boot tested.
 
 
 ## Confirmed active scope
@@ -134,7 +136,7 @@ GitHub Actions run [47956902524](https://github.com/hassan191-w/Un1box/actions/r
 
 These values are the extracted raw HFS+ images, not the compressed IPSWs. The raw images were deliberately not published as artifacts; only compact reports were retained. The run proves successful decryption/extraction and structural HFS+ validation for these three exact builds. It does not prove that the Recovery userspace has all KBoot-required launch components or that XNU boots it as `md0`.
 
-A follow-up CI pass now also emits a JSONL HFS path/metadata inventory for each image. This inventory is metadata-only and is intended to identify the Recovery launch/init files before attempting to create a `kboot-recovery.bin`. Normal `kboot.bin` generation and N18/N81 Recovery admission remain unchanged until that audit and a guest boot test pass.
+A follow-up CI pass now also emits a JSONL HFS path/metadata inventory for each image. This inventory is metadata-only and is intended to identify the Recovery launch/init files before attempting to create a `kboot-recovery.bin`. Normal `kboot.bin` generation remains unchanged. A separate `kboot-recovery.bin` candidate is now generated and recorded, but N18/N81 Recovery admission remains disabled until a guest boot test passes.
 
 ## Recovery userspace inventory results
 
@@ -149,7 +151,7 @@ The metadata-only inventories from Actions run [47957595426](https://github.com/
 
 The inventories contained 216 catalog entries for N18AP and 237 for each N81 build. A separate check over all three inventories found none of the required paths missing or empty, and all four executable files had executable mode bits. The workflow now contains the same required-file check as a CI gate and includes its JSON result in the report artifact; that newly added gate still needs a fresh Actions run.
 
-This is stronger evidence that the extracted image is a real Apple restore userspace, but it is still not a KBoot boot test. The next implementation stage is to build a candidate `kboot-recovery.bin` using the same prepared kernelcache, DeviceTree, and device identity as normal boot, then test it under the matching N18/N81 guest machine. Do not enable the Recovery UI or claim a successful boot until that test proves the restore environment reaches its expected userspace.
+This is stronger evidence that the extracted image is a real Apple restore userspace, but it is still not a KBoot boot test. The candidate `kboot-recovery.bin` is now generated using the same prepared kernelcache, DeviceTree, and device identity as normal boot. Its trailer and embedded raw HFS payload are checked by CI. The remaining implementation stage is a guest boot test under each matching N18/N81 guest machine. Do not enable the Recovery UI or claim a successful boot until that test proves the restore environment reaches its expected userspace.
 
 ## Candidate KBoot image generation wired into preparation
 

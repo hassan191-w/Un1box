@@ -34,12 +34,17 @@ int main() {
         "37A40005", 689191ull, ""
     };
     assert(CheckFirmwareMetadata(initial_recovery) == FirmwareCheck::RecoveryIsNotRetailOs);
+    assert(CheckRecoveryMetadata(initial_recovery) == FirmwareCheck::Accepted);
+    auto damaged_recovery = initial_recovery;
+    ++damaged_recovery.size;
+    assert(CheckRecoveryMetadata(damaged_recovery) == FirmwareCheck::WrongSize);
 
     const FirmwareMetadata revision_a_recovery{
         FirmwareKind::RecoveryDfuIpsw, NanoRevision::RevisionA2015,
         "39A10023", 689195ull, ""
     };
     assert(CheckFirmwareMetadata(revision_a_recovery) == FirmwareCheck::RecoveryIsNotRetailOs);
+    assert(CheckRecoveryMetadata(revision_a_recovery) == FirmwareCheck::Accepted);
 
     auto captured = official;
     captured.kind = FirmwareKind::DeviceCapture;

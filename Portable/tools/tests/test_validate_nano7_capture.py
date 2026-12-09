@@ -17,6 +17,13 @@ class Nano7CaptureTests(unittest.TestCase):
             (snapshot / name).write_bytes(("fixture:" + name).encode())
         return snapshot
 
+    def make_resume(self, root):
+        ctx = root / "snap6-ctx.bin"
+        poke = root / "snap6-resume.poke"
+        ctx.write_bytes(b"ctx")
+        poke.write_bytes(b"poke")
+        return ctx, poke
+
     def test_required_capture_generates_private_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -36,15 +43,17 @@ class Nano7CaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = self.make_snapshot(Path(tmp))
             (snapshot / "iram.bin").unlink()
+            ctx, poke = self.make_resume(Path(tmp))
             with self.assertRaises(MODULE.CaptureError):
-                MODULE.build_manifest(snapshot)
+                MODULE.build_manifest(snapshot, ctx=ctx, os_poke=poke)
 
     def test_empty_file_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = self.make_snapshot(Path(tmp))
             (snapshot / "overlay.bin").write_bytes(b"")
+            ctx, poke = self.make_resume(Path(tmp))
             with self.assertRaises(MODULE.CaptureError):
-                MODULE.build_manifest(snapshot)
+                MODULE.build_manifest(snapshot, ctx=ctx, os_poke=poke)
 
     def test_symlink_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -54,8 +63,9 @@ class Nano7CaptureTests(unittest.TestCase):
             target.write_bytes(b"private")
             (snapshot / "ram-full.bin").unlink()
             (snapshot / "ram-full.bin").symlink_to(target)
+            ctx, poke = self.make_resume(root)
             with self.assertRaises(MODULE.CaptureError):
-                MODULE.build_manifest(snapshot)
+                MODULE.build_manifest(snapshot, ctx=ctx, os_poke=poke)
 
     def test_optional_disk_and_resources_are_included(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -63,7 +73,8 @@ class Nano7CaptureTests(unittest.TestCase):
             snapshot = self.make_snapshot(root)
             (snapshot / "ipod-disk.dd").write_bytes(b"disk")
             (snapshot / "rsrc.img1").write_bytes(b"resource")
-            manifest = MODULE.build_manifest(snapshot)
+            ctx, poke = self.make_resume(root)
+            manifest = MODULE.build_manifest(snapshot, ctx=ctx, os_poke=poke)
             self.assertIn("ipod-disk.dd", manifest["files"])
             self.assertIn("rsrc.img1", manifest["files"])
 

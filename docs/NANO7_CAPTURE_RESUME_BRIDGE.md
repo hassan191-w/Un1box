@@ -1,0 +1,92 @@
+# Nano 7G capture-resume bridge: integration contract
+
+## Current evidence
+
+The upstream NanoEmu README and emulator guide describe a working `nano7`
+QEMU machine and a real RetailOS session resumed from a device memory capture.
+This is not a firmware-only cold boot. The documented capture contains:
+
+- `ram-full.bin`
+- `iram.bin`
+- `overlay.bin`
+- `torn-map.bin`
+
+The documented launcher also consumes a matching CPU context file and an
+OS-resume poke file. Optional user data includes `ipod-disk.dd` and
+`rsrc.img1`. The CPU context and poke recipe must match the selected capture;
+do not mix files from different snapshots.
+
+## Local preparation
+
+Run the validator from the repository root:
+
+```sh
+python3 Portable/tools/validate_nano7_capture.py \
+  --snapshot /path/to/private/snapshot \
+  --ctx /path/to/matching/snap6-ctx.bin \
+  --os-poke-file /path/to/matching/snap6-resume.poke \
+  --output /path/to/private/nano7-capture-manifest.json
+```
+
+Optional disk and resource files can be supplied with `--disk` and
+`--resources`. The tool records local absolute paths, byte lengths and
+SHA-256 hashes. It never copies the capture bytes. The manifest is private
+because it contains local filesystem paths and fingerprints of device data.
+
+The validator checks file presence, regular-file status, nonzero length, a
+1 GiB per-file safety ceiling and SHA-256. It cannot establish that the files
+are from a real Nano 7G, belong to the same capture, or are accepted by QEMU.
+A generated manifest is not a boot result.
+
+## Upstream QEMU invocation reference
+
+The upstream emulator guide documents this shape for a locally built
+`qemu-system-arm` executable and matching capture/resume inputs:
+
+```sh
+qemu-system-arm \
+  --ramfull /path/to/ram-full.bin \
+  --iram /path/to/iram.bin \
+  --ctx /path/to/matching-context.bin \
+  --overlay /path/to/overlay.bin \
+  --os-poke-file /path/to/matching-resume.poke \
+  --torn-map /path/to/torn-map.bin \
+  --nand-miss oracle \
+  --vnc 5 \
+  -M nano7,mmu=0x08b28000,torn-ignore-pc=0x093d2a80:0x093d4100
+```
+
+This is a reference to the upstream command-line interface, not an Un1box
+launcher. The VNC endpoint is normally port 5905. Machine options and
+resume recipes are upstream implementation details and may change; obtain
+them from the exact upstream revision used for the local build.
+
+## Licensing and integration gate
+
+The NanoEmu repository currently has no root LICENSE file visible in its
+public tree. Its README identifies QEMU as GPLv2 but that does not, by itself,
+license NanoEmu's added machine sources, patches, scripts, or fixups for
+redistribution. Therefore Un1box must not copy, vendor, or build-distribute
+those files until the project owner supplies an explicit license or written
+permission and all embedded third-party notices are reviewed.
+
+A later adapter can invoke a separately installed, properly licensed
+NanoEmu-compatible QEMU executable. It must keep the capture-resume profile
+separate from the firmware-only coldboot profile and must not route Nano7
+through the iPod touch/iPhone LightTouch boot recipes.
+
+## Acceptance gates
+
+1. Capture validator passes with user-owned files and rejects missing, empty,
+   symlinked, or oversized required inputs.
+2. Exact upstream QEMU revision and license/permission are recorded.
+3. QEMU build succeeds for the target platform (Android is not covered by the
+   upstream Linux/macOS build script).
+4. A matching capture/context/poke set launches the `nano7` machine.
+5. A real RetailOS frame and interactive input are observed through a supported
+   frontend; command exit alone is not acceptance.
+6. Coldboot remains a separate research goal and is not inferred from a
+   successful capture-resume session.
+
+Never place user captures, disk images, CPU contexts, or private resume files
+in the public repository or GitHub Actions artifacts.

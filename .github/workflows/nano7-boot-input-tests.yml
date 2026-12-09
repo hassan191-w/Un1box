@@ -10,6 +10,8 @@ on:
       - "Portable/tests/Nano7MemoryMap.cpp"
       - "Portable/src/Nano7FirmwareCatalog.hpp"
       - "Portable/tests/Nano7FirmwareCatalog.cpp"
+      - "Portable/tools/import_nano7_firmware.py"
+      - "Portable/tools/tests/test_import_nano7_firmware.py"
       - ".github/workflows/nano7-boot-input-tests.yml"
   pull_request:
     paths:

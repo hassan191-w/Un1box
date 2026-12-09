@@ -6,6 +6,8 @@ on:
     paths:
       - "Portable/src/Nano7BootInputs.hpp"
       - "Portable/tests/Nano7BootInputs.cpp"
+      - "Portable/src/Nano7MemoryMap.hpp"
+      - "Portable/tests/Nano7MemoryMap.cpp"
       - ".github/workflows/nano7-boot-input-tests.yml"
   pull_request:
     paths:
@@ -36,3 +38,7 @@ jobs:
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7BootInputs.cpp -o "$RUNNER_TEMP/nano7-boot-input-test"
           "$RUNNER_TEMP/nano7-boot-input-test"
+          "$CXX" -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            Portable/tests/Nano7MemoryMap.cpp -o "$RUNNER_TEMP/nano7-memory-map-test"
+          "$RUNNER_TEMP/nano7-memory-map-test"

@@ -1,0 +1,31 @@
+name: Nano 7G boot-input contract tests
+
+on:
+  push:
+    branches: [feat/ipod-nano-7g-emulator]
+    paths:
+      - "Portable/src/Nano7BootInputs.hpp"
+      - "Portable/tests/Nano7BootInputs.cpp"
+      - ".github/workflows/nano7-boot-input-tests.yml"
+  pull_request:
+    paths:
+      - "Portable/src/Nano7BootInputs.hpp"
+      - "Portable/tests/Nano7BootInputs.cpp"
+      - ".github/workflows/nano7-boot-input-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nano7-boot-input-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Compile Nano 7G input contract test
+        run: |
+          set -eu
+          c++ -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+            Portable/tests/Nano7BootInputs.cpp -o "$RUNNER_TEMP/nano7-boot-input-test"
+          "$RUNNER_TEMP/nano7-boot-input-test"

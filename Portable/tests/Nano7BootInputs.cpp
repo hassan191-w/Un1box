@@ -64,5 +64,13 @@ int main() {
     };
     assert(!nano7::ValidateNoDeviceBootInputs(duplicate_path, &error));
     assert(error == "duplicate boot input path");
+
+    const std::vector<BootInput> unknown_role{
+        {InputRole::Firmware, "/user/firmware/retailos.img"},
+        {InputRole::BlankVirtualDisk, "/app/state/empty.img"},
+        {static_cast<InputRole>(999), "/unexpected/input.bin"}
+    };
+    assert(!nano7::ValidateNoDeviceBootInputs(unknown_role, &error));
+    assert(error == "unknown Nano 7G boot input role");
     return 0;
 }

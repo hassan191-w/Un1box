@@ -52,3 +52,7 @@ jobs:
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7FirmwareCatalog.cpp -o "$RUNNER_TEMP/nano7-firmware-catalog-test"
           "$RUNNER_TEMP/nano7-firmware-catalog-test"
+      - name: Test IPSW importer (synthetic fixtures only)
+        run: |
+          set -eu
+          python3 -m unittest discover -s Portable/tools/tests -p 'test_import_nano7_firmware.py' -v

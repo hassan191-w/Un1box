@@ -1,0 +1,89 @@
+name: Nano7 QEMU Linux build smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ipod-nano-7g-emulator
+    paths:
+      - "Portable/tools/build_nano7_qemu_termux.sh"
+      - "docs/NANO7_CAPTURE_RESUME_BRIDGE.md"
+      - ".github/workflows/nano7-qemu-linux-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    name: Build Nano7 QEMU (Linux x86_64 smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Un1box
+        uses: actions/checkout@v4
+        with:
+          ref: feat/ipod-nano-7g-emulator
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang git curl ca-certificates xz-utils patch \
+            python3 python3-venv ninja-build pkg-config \
+            libglib2.0-dev libpixman-1-dev zlib1g-dev libffi-dev libpcre2-dev
+
+      - name: Fetch pinned NanoEmu source
+        env:
+          NANOEMU_REV: 5ba19fa15a9b267476ccaefb6c01eb64f26003c7
+        run: |
+          git clone https://github.com/tenspav/NanoEmu.git .nanoemu
+          git -C .nanoemu fetch --depth 1 origin "$NANOEMU_REV"
+          git -C .nanoemu checkout --detach "$NANOEMU_REV"
+          test "$(git -C .nanoemu rev-parse HEAD)" = "$NANOEMU_REV"
+
+      - name: Build QEMU with the nano7 machine
+        shell: bash
+        run: |
+          set -euo pipefail
+          EMULATOR="$GITHUB_WORKSPACE/.nanoemu/emulator"
+          WRAPPER="$EMULATOR/tools/pkg-config"
+          BACKUP="$WRAPPER.un1box-backup"
+          TMPBIN="$(mktemp -d)"
+          cleanup() {
+            if [[ -f "$BACKUP" ]]; then mv -f "$BACKUP" "$WRAPPER"; fi
+            rm -rf "$TMPBIN"
+          }
+          trap cleanup EXIT
+
+          test -x "$WRAPPER"
+          cp "$WRAPPER" "$BACKUP"
+          cat > "$WRAPPER" <<'EOF'
+          #!/bin/sh
+          exec /usr/bin/pkg-config "$@"
+          EOF
+          chmod +x "$WRAPPER"
+
+          cat > "$TMPBIN/nproc" <<'EOF'
+          #!/bin/sh
+          echo 2
+          EOF
+          chmod +x "$TMPBIN/nproc"
+          export PATH="$TMPBIN:$PATH"
+
+          cd "$EMULATOR"
+          ./build.sh
+          QEMU="$EMULATOR/build/qemu-system-arm"
+          test -x "$QEMU"
+          "$QEMU" -machine help 2>&1 | tee "$GITHUB_WORKSPACE/nano7-machine-list.txt"
+          grep -q 'nano7' "$GITHUB_WORKSPACE/nano7-machine-list.txt"
+          "$QEMU" --version | tee "$GITHUB_WORKSPACE/nano7-qemu-version.txt"
+
+      - name: Upload smoke-test evidence (not an Android binary)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nano7-qemu-linux-smoke-evidence
+          path: |
+            nano7-machine-list.txt
+            nano7-qemu-version.txt
+          if-no-files-found: error
+          retention-days: 7

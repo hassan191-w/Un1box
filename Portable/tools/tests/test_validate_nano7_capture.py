@@ -38,6 +38,12 @@ class Nano7CaptureTests(unittest.TestCase):
             self.assertFalse(manifest["boot_verified"])
             self.assertEqual(len(manifest["files"]), 4)
             self.assertEqual(len(manifest["resume_support_files"]), 2)
+            argv = manifest["launch_argv"]
+            self.assertEqual(argv[0:2], ["--ramfull", manifest["files"]["ram-full.bin"]["path"]])
+            self.assertIn("--os-poke-file", argv)
+            self.assertIn("-M", argv)
+            self.assertIn("nano7,mmu=0x08b28000,torn-ignore-pc=0x093d2a80:0x093d4100", argv)
+            self.assertNotIn(";", " ".join(argv))
 
     def test_missing_resume_recipe_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,6 +89,8 @@ class Nano7CaptureTests(unittest.TestCase):
             manifest = MODULE.build_manifest(snapshot, ctx=ctx, os_poke=poke)
             self.assertIn("ipod-disk.dd", manifest["files"])
             self.assertIn("rsrc.img1", manifest["files"])
+            self.assertIn("--nand-disk", manifest["launch_argv"])
+            self.assertIn("--nand-rsrc", manifest["launch_argv"])
 
 
 if __name__ == "__main__":

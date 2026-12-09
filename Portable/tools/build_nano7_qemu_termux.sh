@@ -27,8 +27,8 @@ if [ -z "$FREE_KB" ] || [ "$FREE_KB" -lt 5242880 ]; then
 fi
 
 echo "[nano7] Installing Termux build dependencies..."
-pkg install -y clang git make ninja pkg-config glib pixman zlib libffi \
-    python meson patch curl tar sed grep awk
+pkg install -y bash clang git make ninja pkg-config glib pixman zlib libffi \
+    python meson patch curl tar sed grep gawk coreutils
 
 mkdir -p "$ROOT"
 if [ ! -d "$SRC/.git" ]; then

@@ -70,6 +70,24 @@ upstream revision; do not combine command-line recipes from different commits.
 This is an upstream command-line reference, not an Un1box launcher or a
 supported Android build.
 
+## Local QEMU build on Android / Termux
+
+Un1box now includes a Termux helper that clones a pinned NanoEmu revision
+into the user's private cache and invokes its upstream QEMU build script:
+
+```sh
+bash Portable/tools/build_nano7_qemu_termux.sh
+```
+
+It installs the required Termux packages, limits the build to two jobs by
+default, and checks that the resulting QEMU binary lists the `nano7` machine.
+Set `NANO7_BUILD_JOBS=1` before running if memory is tight. The helper
+requires at least 5 GiB free storage and does not download firmware or
+device-capture data. It restores the upstream pkg-config wrapper after the
+build. This is a build helper only: it does not launch RetailOS, build the
+Un1box Android APK, or prove Android compatibility. The first real Termux
+build still needs to be run on the target phone.
+
 ## Zero-device coldboot blocker
 
 The upstream research has advanced beyond the early "IPSW is not enough"

@@ -67,7 +67,8 @@ The importer and manifest must keep these classes distinct:
 - A local capture validator and capture-resume integration contract now exist. They validate file presence and hashes only; they do not run QEMU or prove a boot. See [NANO7_CAPTURE_RESUME_BRIDGE.md](NANO7_CAPTURE_RESUME_BRIDGE.md).
 
 - The official update archive is available, but an IPSW alone does not prove that Un1box can cold-boot RetailOS.
-- The public NanoEmu README still documents device memory captures as required for its normal getting-started path and says capture-free boot is in progress.
+- The public NanoEmu README still requires a DumpRAM v6 device capture for its supported getting-started path; capture-free boot remains in progress.
+- Upstream boot research reports that a directly loadable RetailOS image cannot be obtained from the examined update IPSW without S5L8747 AES keys. The IPSW importer cannot turn that encrypted payload into a clean boot image; see [the coldboot blocker](NANO7_CAPTURE_RESUME_BRIDGE.md#zero-device-coldboot-blocker).
 - Recovery/DFU is a separate boot path and is not equivalent to normal OS startup.
 - No complete, redistributable set of Nano 7G RAM/IRAM/CPU-context captures has been verified for inclusion in Un1box.
 - This catalog does not claim that DFU, Recovery, or RetailOS is currently implemented or working in Un1box.

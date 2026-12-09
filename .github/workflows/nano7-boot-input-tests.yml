@@ -20,12 +20,19 @@ permissions:
 jobs:
   nano7-boot-input-contract:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Compile Nano 7G input contract test
+      - name: Compile with matrix compiler and runtime sanitizers
+        env:
+          CXX: ${{ matrix.compiler }}
         run: |
           set -eu
-          c++ -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+          "$CXX" -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7BootInputs.cpp -o "$RUNNER_TEMP/nano7-boot-input-test"
           "$RUNNER_TEMP/nano7-boot-input-test"

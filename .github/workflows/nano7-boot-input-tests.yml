@@ -27,6 +27,7 @@ on:
       - "Portable/tools/import_nano7_firmware.py"
       - "Portable/tools/tests/test_import_nano7_firmware.py"
       - "Portable/tools/validate_nano7_capture.py"
+      - "Portable/tools/build_nano7_qemu_termux.sh"
       - "Portable/tools/tests/test_validate_nano7_capture.py"
       - ".github/workflows/nano7-boot-input-tests.yml"
   workflow_dispatch:

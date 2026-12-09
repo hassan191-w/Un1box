@@ -154,3 +154,14 @@ absence of a root LICENSE must not be treated as blanket permission.
 
 Never place user captures, disk images, CPU contexts, or private resume files
 in the public repository or GitHub Actions artifacts.
+
+## GitHub Actions build check
+
+The `.github/workflows/nano7-qemu-linux-smoke.yml` workflow builds the pinned
+NanoEmu/QEMU tree on a GitHub-hosted Ubuntu x86_64 runner and verifies that
+`qemu-system-arm -machine help` lists `nano7`. It uploads only the short
+machine-list and version evidence; it does not publish the emulator binary.
+This is deliberately a Linux build smoke test, not an Android/Termux binary
+or an APK. The Android ARM64 port still needs a separate NDK/Bionic build
+configuration and validation on an Android runtime. Do not use the Linux
+runner output as an Android executable.

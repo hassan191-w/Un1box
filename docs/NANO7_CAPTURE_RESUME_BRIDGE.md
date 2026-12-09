@@ -33,9 +33,11 @@ Optional disk and resource files can be supplied with `--disk` and
 SHA-256 hashes. It never copies the capture bytes. The manifest is private
 because it contains local filesystem paths and fingerprints of device data.
 
-The validator checks file presence, regular-file status, nonzero length, a
-1 GiB per-file safety ceiling and SHA-256. It cannot establish that the files
-are from a real Nano 7G, belong to the same capture, or are accepted by QEMU.
+The validator requires all four snapshot files plus a matching CPU context and
+OS-resume poke file. It checks file presence, regular-file status, nonzero
+length, a 1 GiB per-file safety ceiling and SHA-256. It cannot establish that
+the files are from a real Nano 7G, belong to the same capture, or are accepted
+by QEMU.
 A generated manifest is not a boot result.
 
 ## Upstream QEMU invocation reference

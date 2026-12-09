@@ -35,10 +35,12 @@ because it contains local filesystem paths and fingerprints of device data.
 
 The validator requires all four snapshot files plus a matching CPU context and
 OS-resume poke file. It checks file presence, regular-file status, nonzero
-length, a 1 GiB per-file safety ceiling and SHA-256. It cannot establish that
-the files are from a real Nano 7G, belong to the same capture, or are accepted
-by QEMU.
-A generated manifest is not a boot result.
+length, a 1 GiB per-file safety ceiling and SHA-256. It also emits a
+`launch_argv` array for the documented upstream snap6 profile. A future
+native launcher must pass this array directly to a process API; it must never
+join the values into a shell command. The validator cannot establish that the
+files are from a real Nano 7G, belong to the same capture, or are accepted by
+QEMU. A generated manifest is not a boot result.
 
 ## Upstream QEMU invocation reference
 
@@ -57,7 +59,8 @@ cd /path/to/NanoEmu/emulator
   --os-poke-file /path/to/matching-resume.poke \
   --torn-map /path/to/torn-map.bin \
   --nand-miss oracle \
-  --vnc 5
+  --vnc 5 \
+  -M nano7,mmu=0x08b28000,torn-ignore-pc=0x093d2a80:0x093d4100
 ```
 
 The upstream guide documents VNC display :5 (normally TCP port 5905). The
@@ -69,20 +72,30 @@ supported Android build.
 
 ## Zero-device coldboot blocker
 
-The upstream boot research records that a directly loadable RetailOS image
-cannot be extracted from the examined update IPSW without the S5L8747 AES
-keys; the live decrypted RAM capture is currently the usable source for that
-working resume path. The update IPSW is therefore not enough to manufacture a
-clean boot image. Un1box does not have those hardware keys or a verified
-capture-free boot chain.
+The upstream research has advanced beyond the early "IPSW is not enough"
+summary, but it still does not establish a reproducible clean boot. Its own
+cold-boot checklist identifies several missing pieces: the original LLB
+bootloader is not recovered from the live RAM snapshots, the cold-start UEFI
+image is only partially reconstructed, and NAND/FTL startup from a clean disk
+is not complete. The working RetailOS session described by NanoEmu is resumed
+from a live device memory capture, not loaded from the public update IPSW.
 
-This is a technical blocker, not something the importer can fix by renaming
-files or treating an update archive as RAM. Do not attempt to bypass firmware
-encryption or claim that the IPSW alone is a complete bootable system. The
-remaining legitimate routes are an upstream-supported capture-free boot
-implementation, a lawfully supplied compatible capture package, or a
-separately developed open system such as NanoOS (which is not Apple's
-RetailOS).
+The research also documents that the hardware GID/UID keys cannot be read
+directly by software and that the faithful boot chain needs valid decrypted
+boot components plus matching storage state. Un1box does not have a complete,
+verified set of those inputs or a capture-free boot implementation. The
+public NanoEmu releases list macOS application packages; the README still
+requires a compatible iPod to create the memory capture. Its public repository
+does include some matching resume fixup files, but not the private RAM dump
+needed to run them.
+
+Do not treat `--stub`, `--os`, or `--os-entry` as proof of a complete cold
+boot: they are emulator entry/preload modes, not a substitute for the missing
+boot chain and clean NAND state. Do not patch around firmware authentication
+or claim that an IPSW alone is a complete bootable system. The viable routes
+are an upstream-supported capture-free implementation, a lawfully supplied
+compatible capture package, or a separately developed open guest such as
+NanoOS (which is not Apple's RetailOS).
 
 ## Licensing and integration gate
 

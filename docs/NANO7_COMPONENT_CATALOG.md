@@ -56,12 +56,15 @@ The importer and manifest must keep these classes distinct:
 1. Implement official firmware download metadata and local hash verification. Download only on explicit user action; never commit the IPSW.
 2. Implement IPSW archive inspection and safe extraction to app-private storage. Record file sizes and SHA-256 values in a local manifest.
 3. Add distinct DFU/recovery and RetailOS admission checks. Recovery assets cannot mark the OS as bootable.
-4. Port or independently implement the S5L8747 machine/peripheral model only after the NanoEmu license is clarified; otherwise implement against documented hardware behavior without copying code.
-5. Add NanoGL/rendering and audio/storage integration after their APIs and licenses are reviewed.
-6. Keep NanoOS and NanoApps as optional guest payloads, not substitutes for Apple's stock OS.
-7. Add tests for wrong model, wrong build, truncated archive, hash mismatch, recovery-only input, missing OS, and mismatched capture metadata.
+4. Validate user-owned NanoEmu capture files locally with `Portable/tools/validate_nano7_capture.py`; keep capture-resume distinct from firmware-only coldboot.
+5. Port or independently implement the S5L8747 machine/peripheral model only after the NanoEmu license is clarified; otherwise implement against documented hardware behavior without copying code.
+6. Add NanoGL/rendering and audio/storage integration after their APIs and licenses are reviewed.
+7. Keep NanoOS and NanoApps as optional guest payloads, not substitutes for Apple's stock OS.
+8. Add tests for wrong model, wrong build, truncated archive, hash mismatch, recovery-only input, missing OS, and mismatched capture metadata.
 
 ## Current limitations
+
+- A local capture validator and capture-resume integration contract now exist. They validate file presence and hashes only; they do not run QEMU or prove a boot. See [NANO7_CAPTURE_RESUME_BRIDGE.md](NANO7_CAPTURE_RESUME_BRIDGE.md).
 
 - The official update archive is available, but an IPSW alone does not prove that Un1box can cold-boot RetailOS.
 - The public NanoEmu README still documents device memory captures as required for its normal getting-started path and says capture-free boot is in progress.

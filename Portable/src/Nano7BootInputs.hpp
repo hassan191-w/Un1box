@@ -51,6 +51,9 @@ inline bool ValidateNoDeviceBootInputs(const std::vector<BootInput>& inputs,
                     *error = "device-captured state is forbidden in no-device boot";
                 }
                 return false;
+            default:
+                if (error) *error = "unknown Nano 7G boot input role";
+                return false;
         }
     }
     if (!has_firmware) {

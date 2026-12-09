@@ -99,17 +99,27 @@ NanoOS (which is not Apple's RetailOS).
 
 ## Licensing and integration gate
 
-The NanoEmu repository currently has no root LICENSE file visible in its
-public tree. Its README identifies QEMU as GPLv2 but that does not, by itself,
-license NanoEmu's added machine sources, patches, scripts, or fixups for
-redistribution. Therefore Un1box must not copy, vendor, or build-distribute
-those files until the project owner supplies an explicit license or written
-permission and all embedded third-party notices are reviewed.
+NanoEmu has no root LICENSE file in its current public tree, so the repository
+as a whole must not be copied or redistributed as one licensed package.
+However, a spot audit of the machine implementation found explicit
+`SPDX-License-Identifier: GPL-2.0-or-later` headers in selected files,
+including `nano7.c`, `nano7_fmc.c`, `nano7_vic.c`, `nano7_timer.c`,
+`nano7_lcd.c`, `nano7_touch.c`, `nano7_diskfs.c`, `nano7_aes.c`,
+`nano7_btuart.c`, `nano7_mbx.c`, `nano7_mbxr.c` and
+`nano7_unimpl.c`. Those individual files may be candidates for a separately
+attributed GPL-2.0-or-later integration, subject to auditing every included
+source/header and its dependencies.
 
-A later adapter can invoke a separately installed, properly licensed
-NanoEmu-compatible QEMU executable. It must keep the capture-resume profile
-separate from the firmware-only coldboot profile and must not route Nano7
-through the iPod touch/iPhone LightTouch boot recipes.
+The build scripts and QEMU patch files checked during this review did not show
+an SPDX identifier. Do not copy those scripts or patches until their terms are
+clarified. The bundled NanoSync app has its own GPL-3.0 license and third-party
+notices; it is not needed for the core emulator and must remain a separate
+licensing decision.
+
+Before importing any code, complete a file-by-file license inventory, preserve
+copyright/SPDX headers, include applicable notices, and keep the GPL QEMU
+engine as a clearly separated component. This is not legal advice, and the
+absence of a root LICENSE must not be treated as blanket permission.
 
 ## Acceptance gates
 

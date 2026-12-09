@@ -1,0 +1,72 @@
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "validate_nano7_capture.py"
+SPEC = importlib.util.spec_from_file_location("nano7_capture", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class Nano7CaptureTests(unittest.TestCase):
+    def make_snapshot(self, root):
+        snapshot = root / "snapshot"
+        snapshot.mkdir()
+        for name in MODULE.REQUIRED:
+            (snapshot / name).write_bytes(("fixture:" + name).encode())
+        return snapshot
+
+    def test_required_capture_generates_private_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot = self.make_snapshot(root)
+            ctx = root / "snap6-ctx.bin"
+            poke = root / "resume.poke"
+            ctx.write_bytes(b"ctx")
+            poke.write_bytes(b"poke")
+            manifest = MODULE.build_manifest(snapshot, ctx=ctx, os_poke=poke)
+            self.assertEqual(manifest["mode"], "resume-from-device-capture")
+            self.assertFalse(manifest["zero_device_coldboot"])
+            self.assertFalse(manifest["boot_verified"])
+            self.assertEqual(len(manifest["files"]), 4)
+            self.assertEqual(len(manifest["resume_support_files"]), 2)
+
+    def test_missing_required_capture_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = self.make_snapshot(Path(tmp))
+            (snapshot / "iram.bin").unlink()
+            with self.assertRaises(MODULE.CaptureError):
+                MODULE.build_manifest(snapshot)
+
+    def test_empty_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = self.make_snapshot(Path(tmp))
+            (snapshot / "overlay.bin").write_bytes(b"")
+            with self.assertRaises(MODULE.CaptureError):
+                MODULE.build_manifest(snapshot)
+
+    def test_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot = self.make_snapshot(root)
+            target = root / "outside.bin"
+            target.write_bytes(b"private")
+            (snapshot / "ram-full.bin").unlink()
+            (snapshot / "ram-full.bin").symlink_to(target)
+            with self.assertRaises(MODULE.CaptureError):
+                MODULE.build_manifest(snapshot)
+
+    def test_optional_disk_and_resources_are_included(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snapshot = self.make_snapshot(root)
+            (snapshot / "ipod-disk.dd").write_bytes(b"disk")
+            (snapshot / "rsrc.img1").write_bytes(b"resource")
+            manifest = MODULE.build_manifest(snapshot)
+            self.assertIn("ipod-disk.dd", manifest["files"])
+            self.assertIn("rsrc.img1", manifest["files"])
+
+
+if __name__ == "__main__":
+    unittest.main()

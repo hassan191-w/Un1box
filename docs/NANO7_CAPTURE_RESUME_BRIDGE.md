@@ -79,8 +79,8 @@ into the user's private cache and invokes its upstream QEMU build script:
 bash Portable/tools/build_nano7_qemu_termux.sh
 ```
 
-It installs the required Termux packages, limits the build to two jobs by
-default, and checks that the resulting QEMU binary lists the `nano7` machine.
+It installs the required Termux packages, limits the build to one job by
+default (safer for phones with limited RAM), and checks that the resulting QEMU binary lists the `nano7` machine.
 Set `NANO7_BUILD_JOBS=1` before running if memory is tight. The helper
 requires at least 5 GiB free storage and does not download firmware or
 device-capture data. It restores the upstream pkg-config wrapper after the

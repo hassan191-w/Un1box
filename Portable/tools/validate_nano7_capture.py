@@ -66,6 +66,24 @@ def build_manifest(snapshot: Path, disk: Path | None = None,
         "ctx": inspect_file(ctx, "ctx"),
         "os_poke_file": inspect_file(os_poke, "os_poke_file"),
     }
+    # Exact argv profile documented by NanoEmu for the snap6 resume capture.
+    # Keep this as an array: callers must use execve/CreateProcess argument
+    # passing, never concatenate paths into a shell command.
+    launch_argv = [
+        "--ramfull", files["ram-full.bin"]["path"],
+        "--iram", files["iram.bin"]["path"],
+        "--ctx", resume["ctx"]["path"],
+        "--overlay", files["overlay.bin"]["path"],
+        "--os-poke-file", resume["os_poke_file"]["path"],
+        "--torn-map", files["torn-map.bin"]["path"],
+        "--nand-miss", "oracle",
+        "--vnc", "5",
+        "-M", "nano7,mmu=0x08b28000,torn-ignore-pc=0x093d2a80:0x093d4100",
+    ]
+    if "ipod-disk.dd" in files:
+        launch_argv.extend(["--nand-disk", files["ipod-disk.dd"]["path"]])
+    if "rsrc.img1" in files:
+        launch_argv.extend(["--nand-rsrc", files["rsrc.img1"]["path"]])
     return {
         "schema": "un1box.nano7.capture.v1",
         "mode": "resume-from-device-capture",
@@ -73,10 +91,13 @@ def build_manifest(snapshot: Path, disk: Path | None = None,
         "required_capture_files": list(REQUIRED),
         "files": files,
         "resume_support_files": resume,
+        "launch_argv": launch_argv,
         "capture_is_private_user_data": True,
         "zero_device_coldboot": False,
         "boot_verified": False,
         "notes": [
+            "launch_argv is the documented NanoEmu snap6 argument profile, not proof that QEMU was run.",
+            "Callers must pass launch_argv as an argument vector, never through a shell.",
             "This manifest validates local file presence, sizes and SHA-256 only.",
             "It does not prove the capture belongs to a compatible device/build.",
             "NanoEmu's documented resume flow also needs matching context and poke files.",

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace nano7 {
@@ -20,18 +21,27 @@ struct BootInput {
 };
 
 // Admission contract for the future firmware-only Nano 7G cold-boot path.
-// This deliberately does not open files or claim that a machine can boot.
+// This validates declarations only: it does not open files or boot a machine.
 inline bool ValidateNoDeviceBootInputs(const std::vector<BootInput>& inputs,
                                        std::string* error) {
     bool has_firmware = false;
-    bool has_blank_disk = false;
+    unsigned blank_disk_count = 0;
+    std::unordered_set<std::string> paths;
     for (const auto& input : inputs) {
+        if (input.path.empty()) {
+            if (error) *error = "boot input path is empty";
+            return false;
+        }
+        if (!paths.insert(input.path).second) {
+            if (error) *error = "duplicate boot input path";
+            return false;
+        }
         switch (input.role) {
             case InputRole::Firmware:
                 has_firmware = true;
                 break;
             case InputRole::BlankVirtualDisk:
-                has_blank_disk = true;
+                ++blank_disk_count;
                 break;
             case InputRole::CapturedRam:
             case InputRole::CapturedIram:
@@ -42,22 +52,16 @@ inline bool ValidateNoDeviceBootInputs(const std::vector<BootInput>& inputs,
                 }
                 return false;
         }
-        if (input.path.empty()) {
-            if (error) *error = "boot input path is empty";
-            return false;
-        }
     }
     if (!has_firmware) {
         if (error) *error = "at least one user-supplied firmware input is required";
         return false;
     }
-    if (!has_blank_disk) {
-        if (error) *error = "a newly generated blank virtual disk is required";
+    if (blank_disk_count != 1) {
+        if (error) *error = "exactly one newly generated blank virtual disk is required";
         return false;
     }
-    if (error) {
-        error->clear();
-    }
+    if (error) error->clear();
     return true;
 }
 

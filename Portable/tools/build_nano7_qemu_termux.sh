@@ -13,7 +13,7 @@ ROOT="${NANO7_WORKDIR:-$HOME/.cache/un1box-nano7}"
 SRC="$ROOT/NanoEmu"
 PIN="5ba19fa15a9b267476ccaefb6c01eb64f26003c7"
 EMULATOR="$SRC/emulator"
-JOBS="${NANO7_BUILD_JOBS:-2}"
+JOBS="${NANO7_BUILD_JOBS:-1}"
 
 case "$JOBS" in
     ''|*[!0-9]*|0) echo "NANO7_BUILD_JOBS must be a positive integer." >&2; exit 2 ;;

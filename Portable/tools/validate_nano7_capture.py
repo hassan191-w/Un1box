@@ -60,10 +60,12 @@ def build_manifest(snapshot: Path, disk: Path | None = None,
         candidate = supplied if supplied is not None else snapshot / name
         if candidate.exists() or candidate.is_symlink():
             files[name] = inspect_file(candidate, name)
-    resume = {}
-    for name, supplied in (("ctx", ctx), ("os_poke_file", os_poke)):
-        if supplied is not None:
-            resume[name] = inspect_file(supplied, name)
+    if ctx is None or os_poke is None:
+        raise CaptureError("matching CPU context and OS resume poke files are required")
+    resume = {
+        "ctx": inspect_file(ctx, "ctx"),
+        "os_poke_file": inspect_file(os_poke, "os_poke_file"),
+    }
     return {
         "schema": "un1box.nano7.capture.v1",
         "mode": "resume-from-device-capture",
@@ -89,8 +91,8 @@ def main() -> int:
                         help="Folder containing the four required snapshot files")
     parser.add_argument("--disk", type=Path, help="Optional private ipod-disk.dd")
     parser.add_argument("--resources", type=Path, help="Optional private rsrc.img1")
-    parser.add_argument("--ctx", type=Path, help="Matching emulator CPU context file")
-    parser.add_argument("--os-poke-file", type=Path,
+    parser.add_argument("--ctx", type=Path, required=True, help="Matching emulator CPU context file")
+    parser.add_argument("--os-poke-file", type=Path, required=True,
                         help="Matching resume poke script for the chosen capture")
     parser.add_argument("--output", type=Path, required=True,
                         help="Local JSON manifest output path")

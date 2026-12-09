@@ -15,6 +15,8 @@ on:
     paths:
       - "Portable/src/Nano7BootInputs.hpp"
       - "Portable/tests/Nano7BootInputs.cpp"
+      - "Portable/src/Nano7MemoryMap.hpp"
+      - "Portable/tests/Nano7MemoryMap.cpp"
       - "Portable/src/Nano7FirmwareCatalog.hpp"
       - "Portable/tests/Nano7FirmwareCatalog.cpp"
       - ".github/workflows/nano7-boot-input-tests.yml"
@@ -46,7 +48,7 @@ jobs:
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7MemoryMap.cpp -o "$RUNNER_TEMP/nano7-memory-map-test"
           "$RUNNER_TEMP/nano7-memory-map-test"
-          "$CXX" -std=c++17 -Wall -Wextra -Werror -UNDEBUG \\
-            -fsanitize=address,undefined -fno-omit-frame-pointer \\
+          "$CXX" -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7FirmwareCatalog.cpp -o "$RUNNER_TEMP/nano7-firmware-catalog-test"
           "$RUNNER_TEMP/nano7-firmware-catalog-test"

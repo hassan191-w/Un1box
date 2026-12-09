@@ -64,3 +64,23 @@ signature. Recovery is never classified as RetailOS.
 
 The CI tests use synthetic ZIP fixtures only; they never download or bundle
 Apple firmware.
+
+## Validate a private NanoEmu capture
+
+If you have your own Nano 7G capture, validate the required snapshot files
+without copying them into the repository:
+
+```sh
+python3 Portable/tools/validate_nano7_capture.py \
+  --snapshot /path/to/private/snapshot \
+  --ctx /path/to/matching/snap6-ctx.bin \
+  --os-poke-file /path/to/matching/snap6-resume.poke \
+  --output /path/to/private/nano7-capture-manifest.json
+```
+
+The snapshot folder must contain `ram-full.bin`, `iram.bin`, `overlay.bin`
+and `torn-map.bin`. Optional disk/resource files are discovered in that folder
+or can be passed using `--disk` and `--resources`. The manifest contains
+absolute local paths and hashes; keep it private. This validates inputs only,
+not capture compatibility or a successful emulator boot. See
+[the capture-resume bridge](../../docs/NANO7_CAPTURE_RESUME_BRIDGE.md).

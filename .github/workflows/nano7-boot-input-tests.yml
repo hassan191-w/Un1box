@@ -12,6 +12,8 @@ on:
       - "Portable/tests/Nano7FirmwareCatalog.cpp"
       - "Portable/tools/import_nano7_firmware.py"
       - "Portable/tools/tests/test_import_nano7_firmware.py"
+      - "Portable/tools/validate_nano7_capture.py"
+      - "Portable/tools/tests/test_validate_nano7_capture.py"
       - ".github/workflows/nano7-boot-input-tests.yml"
   pull_request:
     paths:
@@ -58,3 +60,4 @@ jobs:
         run: |
           set -eu
           python3 -m unittest discover -s Portable/tools/tests -p 'test_import_nano7_firmware.py' -v
+          python3 -m unittest discover -s Portable/tools/tests -p 'test_validate_nano7_capture.py' -v

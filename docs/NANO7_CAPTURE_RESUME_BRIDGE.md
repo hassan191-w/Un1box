@@ -67,6 +67,23 @@ upstream revision; do not combine command-line recipes from different commits.
 This is an upstream command-line reference, not an Un1box launcher or a
 supported Android build.
 
+## Zero-device coldboot blocker
+
+The upstream boot research records that a directly loadable RetailOS image
+cannot be extracted from the examined update IPSW without the S5L8747 AES
+keys; the live decrypted RAM capture is currently the usable source for that
+working resume path. The update IPSW is therefore not enough to manufacture a
+clean boot image. Un1box does not have those hardware keys or a verified
+capture-free boot chain.
+
+This is a technical blocker, not something the importer can fix by renaming
+files or treating an update archive as RAM. Do not attempt to bypass firmware
+encryption or claim that the IPSW alone is a complete bootable system. The
+remaining legitimate routes are an upstream-supported capture-free boot
+implementation, a lawfully supplied compatible capture package, or a
+separately developed open system such as NanoOS (which is not Apple's
+RetailOS).
+
 ## Licensing and integration gate
 
 The NanoEmu repository currently has no root LICENSE file visible in its

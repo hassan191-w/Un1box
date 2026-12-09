@@ -27,7 +27,15 @@ int main() {
         {InputRole::Firmware, "/user/firmware/retailos.img"}
     };
     assert(!nano7::ValidateNoDeviceBootInputs(missing_disk, &error));
-    assert(error == "a newly generated blank virtual disk is required");
+    assert(error == "exactly one newly generated blank virtual disk is required");
+
+    const std::vector<BootInput> multiple_disks{
+        {InputRole::Firmware, "/user/firmware/retailos.img"},
+        {InputRole::BlankVirtualDisk, "/app/state/disk-a.img"},
+        {InputRole::BlankVirtualDisk, "/app/state/disk-b.img"}
+    };
+    assert(!nano7::ValidateNoDeviceBootInputs(multiple_disks, &error));
+    assert(error == "exactly one newly generated blank virtual disk is required");
 
     const InputRole forbidden[] = {
         InputRole::CapturedRam, InputRole::CapturedIram,
@@ -49,5 +57,12 @@ int main() {
     };
     assert(!nano7::ValidateNoDeviceBootInputs(empty_path, &error));
     assert(error == "boot input path is empty");
+
+    const std::vector<BootInput> duplicate_path{
+        {InputRole::Firmware, "/user/firmware/shared.bin"},
+        {InputRole::BlankVirtualDisk, "/user/firmware/shared.bin"}
+    };
+    assert(!nano7::ValidateNoDeviceBootInputs(duplicate_path, &error));
+    assert(error == "duplicate boot input path");
     return 0;
 }

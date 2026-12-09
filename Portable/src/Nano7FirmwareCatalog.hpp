@@ -55,6 +55,29 @@ enum class FirmwareCheck {
     CapturedStateIsNotFirmware
 };
 
+// Validate a recovery/DFU payload for the recovery path only. Acceptance here
+// must never be interpreted as a RetailOS boot admission.
+inline FirmwareCheck CheckRecoveryMetadata(const FirmwareMetadata& input) {
+    if (input.kind != FirmwareKind::RecoveryDfuIpsw)
+        return FirmwareCheck::UnknownKind;
+    for (const auto& record : kNano7FirmwareRecords) {
+        if (record.kind != FirmwareKind::RecoveryDfuIpsw)
+            continue;
+        if (record.revision != input.revision)
+            continue;
+        if (record.build != input.build)
+            continue;
+        if (record.expected_size != input.size)
+            return FirmwareCheck::WrongSize;
+        return FirmwareCheck::Accepted;
+    }
+    bool revision_exists = false;
+    for (const auto& record : kNano7FirmwareRecords)
+        revision_exists = revision_exists ||
+            (record.kind == FirmwareKind::RecoveryDfuIpsw && record.revision == input.revision);
+    return revision_exists ? FirmwareCheck::WrongBuild : FirmwareCheck::WrongRevision;
+}
+
 // This is a metadata admission check only. The caller must independently
 // hash the actual file and inspect the IPSW archive before marking it usable.
 inline FirmwareCheck CheckFirmwareMetadata(const FirmwareMetadata& input) {

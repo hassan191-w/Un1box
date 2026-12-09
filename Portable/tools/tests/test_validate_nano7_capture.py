@@ -39,6 +39,12 @@ class Nano7CaptureTests(unittest.TestCase):
             self.assertEqual(len(manifest["files"]), 4)
             self.assertEqual(len(manifest["resume_support_files"]), 2)
 
+    def test_missing_resume_recipe_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snapshot = self.make_snapshot(Path(tmp))
+            with self.assertRaises(MODULE.CaptureError):
+                MODULE.build_manifest(snapshot)
+
     def test_missing_required_capture_file_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = self.make_snapshot(Path(tmp))

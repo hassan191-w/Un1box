@@ -40,11 +40,14 @@ A generated manifest is not a boot result.
 
 ## Upstream QEMU invocation reference
 
-The upstream emulator guide documents this shape for a locally built
-`qemu-system-arm` executable and matching capture/resume inputs:
+Build the upstream project separately, then use its `emulator/run.sh` wrapper.
+The wrapper translates the capture options into the custom `nano7` machine
+properties; passing these wrapper-only flags directly to `qemu-system-arm`
+is not equivalent.
 
 ```sh
-qemu-system-arm \
+cd /path/to/NanoEmu/emulator
+./run.sh \
   --ramfull /path/to/ram-full.bin \
   --iram /path/to/iram.bin \
   --ctx /path/to/matching-context.bin \
@@ -52,14 +55,15 @@ qemu-system-arm \
   --os-poke-file /path/to/matching-resume.poke \
   --torn-map /path/to/torn-map.bin \
   --nand-miss oracle \
-  --vnc 5 \
-  -M nano7,mmu=0x08b28000,torn-ignore-pc=0x093d2a80:0x093d4100
+  --vnc 5
 ```
 
-This is a reference to the upstream command-line interface, not an Un1box
-launcher. The VNC endpoint is normally port 5905. Machine options and
-resume recipes are upstream implementation details and may change; obtain
-them from the exact upstream revision used for the local build.
+The upstream guide documents VNC display :5 (normally TCP port 5905). The
+wrapper also supplies the default `nano7` machine and its private state/screen
+directories. Use the exact wrapper and matching resume recipe from the same
+upstream revision; do not combine command-line recipes from different commits.
+This is an upstream command-line reference, not an Un1box launcher or a
+supported Android build.
 
 ## Licensing and integration gate
 

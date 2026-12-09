@@ -1,0 +1,53 @@
+#include "../src/Nano7BootInputs.hpp"
+
+#include <cassert>
+#include <string>
+#include <vector>
+
+using nano7::BootInput;
+using nano7::InputRole;
+
+int main() {
+    std::string error;
+    const std::vector<BootInput> clean{
+        {InputRole::Firmware, "/user/firmware/bootrom.bin"},
+        {InputRole::Firmware, "/user/firmware/retailos.img"},
+        {InputRole::BlankVirtualDisk, "/app/state/nano7-empty.img"}
+    };
+    assert(nano7::ValidateNoDeviceBootInputs(clean, &error));
+    assert(error.empty());
+
+    const std::vector<BootInput> missing_firmware{
+        {InputRole::BlankVirtualDisk, "/app/state/empty.img"}
+    };
+    assert(!nano7::ValidateNoDeviceBootInputs(missing_firmware, &error));
+    assert(error == "at least one user-supplied firmware input is required");
+
+    const std::vector<BootInput> missing_disk{
+        {InputRole::Firmware, "/user/firmware/retailos.img"}
+    };
+    assert(!nano7::ValidateNoDeviceBootInputs(missing_disk, &error));
+    assert(error == "a newly generated blank virtual disk is required");
+
+    const InputRole forbidden[] = {
+        InputRole::CapturedRam, InputRole::CapturedIram,
+        InputRole::CpuContext, InputRole::CapturedDiskOverlay
+    };
+    for (const auto role : forbidden) {
+        const std::vector<BootInput> contaminated{
+            {InputRole::Firmware, "/user/firmware/retailos.img"},
+            {InputRole::BlankVirtualDisk, "/app/state/empty.img"},
+            {role, "/captures/device-state.bin"}
+        };
+        assert(!nano7::ValidateNoDeviceBootInputs(contaminated, &error));
+        assert(error == "device-captured state is forbidden in no-device boot");
+    }
+
+    const std::vector<BootInput> empty_path{
+        {InputRole::Firmware, ""},
+        {InputRole::BlankVirtualDisk, "/app/state/empty.img"}
+    };
+    assert(!nano7::ValidateNoDeviceBootInputs(empty_path, &error));
+    assert(error == "boot input path is empty");
+    return 0;
+}

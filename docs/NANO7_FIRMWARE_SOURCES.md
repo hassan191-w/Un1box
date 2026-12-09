@@ -52,3 +52,8 @@ A complete, documented set of public Nano 7G RetailOS boot inputs has not been e
 - NanoEmu README: https://github.com/tenspav/NanoEmu
 - Recovery firmware table: https://theapplewiki.com/wiki/Recovery_Firmware
 - Apple iPod nano user guide: https://cdsassets.apple.com/live/6GJYWVAV/user/ma1624_ipod_nano_2015_user_guide.pdf
+
+
+## Related acquisition catalog
+
+See [NANO7_COMPONENT_CATALOG.md](NANO7_COMPONENT_CATALOG.md) for the checked firmware release catalogue, recovery/DFU distinctions, upstream project/license status, and the proposed Un1box integration sequence.

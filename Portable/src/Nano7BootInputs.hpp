@@ -37,7 +37,9 @@ inline bool ValidateNoDeviceBootInputs(const std::vector<BootInput>& inputs,
             case InputRole::CapturedIram:
             case InputRole::CpuContext:
             case InputRole::CapturedDiskOverlay:
-                if (error) *error = "device-captured state is forbidden in no-device boot";
+                if (error) {
+                    *error = "device-captured state is forbidden in no-device boot";
+                }
                 return false;
         }
         if (input.path.empty()) {
@@ -53,7 +55,9 @@ inline bool ValidateNoDeviceBootInputs(const std::vector<BootInput>& inputs,
         if (error) *error = "a newly generated blank virtual disk is required";
         return false;
     }
-    if (error) error->clear();
+    if (error) {
+        error->clear();
+    }
     return true;
 }
 

@@ -557,6 +557,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         val worker = engine ?: return "No active session"
         return try { worker.setBattery(level, charging) } catch (_: RemoteException) { "Guest worker unavailable" }
     }
+    /** Virtual cable state for the emulated guest only; Android's USB stack is never touched. */
+    internal fun setVirtualUsbConnection(attached: Boolean): String {
+        val worker = engine ?: return "No active session"
+        return try { worker.setUsbConnection(attached) } catch (_: RemoteException) { "Guest worker unavailable" }
+    }
     /** The modem's own refusal (a bad number, no channel to ring on) reaches the engine's log;
      *  what comes back here is whether a modem owns the property at all. */
     private fun modemCommand(property: String, value: String): String {

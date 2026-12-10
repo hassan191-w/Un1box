@@ -38,7 +38,7 @@ internal object Nano7Backend {
             process.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     synchronized(output) {
-                        if (output.length < 32 * 1024) output.append(line).append('\\n')
+                        if (output.length < 32 * 1024) output.append(line).append('\n')
                     }
                 }
             }

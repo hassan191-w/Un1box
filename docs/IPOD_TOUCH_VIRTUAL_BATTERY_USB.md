@@ -2,6 +2,24 @@
 
 This feature is for the emulated iPod touch guest only. It must never change or spoof the physical Android host battery state, and it must not claim that a real USB connection exists when there is only an in-app simulation.
 
+## Current implementation status (2026-12-10)
+
+Implemented on this branch:
+- The charger scene is reachable from the Home session dock and fullscreen menu for n18ap and n81ap.
+- The 30-pin plug supports finger-drag connection and one-tap animated connection, plus unplug.
+- Battery percentage is stored per emulated device record and sent through the existing QEMU battery drive.
+- The portable runtime now exposes the QEMU virtual `usb-attached` cable control through JNI and Binder. This changes only the emulated guest, never Android USB hardware.
+- The UI reports charging only for n18ap, whose current QEMU board model exposes `battery-charging` and `usb-attached`.
+
+Board-specific limitation:
+- N18AP's QEMU board documentation records runtime `battery-level`, `battery-charging`, and `usb-attached` support: [qemu-ios N18 board notes](https://github.com/samhenrigold/qemu-ios/blob/5cf978107abc26e3a5cb60996b964c0ad39424ef/docs/n18/README.md).
+- N81AP exposes battery level and cable presence, but its current board profile is documented as a PMU-only battery with no charger-current model: [qemu-ios N81 board notes](https://github.com/samhenrigold/qemu-ios/blob/5cf978107abc26e3a5cb60996b964c0ad39424ef/docs/n81/README.md). The scene can attach its virtual cable and set its level, but must not show a charging bolt until the QEMU model is extended and tested.
+
+Recovery/DFU and computer utility:
+- Recovery and DFU are not implemented for n18ap or n81ap yet. N18 currently boots directly through FirmwareKit KBoot (without iBoot); N81 also boots through KBoot and its board notes state that iBoot startup is not implemented. A real guest Recovery/DFU path therefore needs QEMU boot-chain work, not a Compose-only screen.
+- The current app deliberately does not advertise those modes as working. The in-app desktop utility window is also not implemented yet.
+- The new Kotlin capability tests are committed, but no Android build or test run has been verified for this branch in this session.
+
 ## Supported targets
 
 - iPod touch 3G (iPod3,1 / n18ap), with the currently documented tested profile iOS 4.2.1.

@@ -52,6 +52,9 @@ old = "CONF=(--target-list=arm-softmmu"
 new = """CONF=(--target-list=arm-softmmu
       --cross-prefix= --host-cc=cc --cpu=aarch64
       --cc="$ANDROID_CC" --cxx="$ANDROID_CXX" --disable-containers
+      --disable-vhost-user --disable-vhost-user-blk-server
+      --disable-vhost-kernel --disable-vhost-vdpa
+      --disable-vhost-net --disable-vhost-crypto
       --extra-cflags=-fPIC
       --extra-ldflags=-Wl,-z,max-page-size=16384"""
 if s.count(old) != 1:

@@ -165,7 +165,8 @@ on:
         options:
           - "false"
           - "true"
-        default: "false"      nano7_run_id:
+        default: "false"
+      nano7_run_id:
         description: Successful Nano7 ARM64 build run ID (optional; packages Nano7 QEMU into this APK)
         required: false
         default: ""
@@ -207,7 +208,8 @@ on:
       jailbreak:
         description: Build the jailbreak APK (--jailbreak on every preparation, libjbBz2.so shipped)
         type: string
-        default: "false"      nano7_run_id:
+        default: "false"
+      nano7_run_id:
         description: Successful Nano7 ARM64 build run ID (optional)
         type: string
         default: ""

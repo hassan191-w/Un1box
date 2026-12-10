@@ -20,6 +20,24 @@ Recovery/DFU and computer utility:
 - The current app deliberately does not advertise those modes as working. The in-app desktop utility window is also not implemented yet.
 - The new Kotlin capability tests are committed, but no Android build or test run has been verified for this branch in this session.
 
+## Virtual computer session safety gate
+
+A dedicated pure-Kotlin session resolver now separates three different facts:
+- The virtual dock cable is attached.
+- The guest boot mode has been confirmed by the emulator backend.
+- The desktop utility is allowed to open.
+
+A cable-only connection, an unconfirmed mode, or a normal KBoot guest resolves to `WAITING_FOR_DEVICE`; it cannot open the Recovery/DFU utility. The utility becomes eligible only after the backend confirms Recovery or DFU and the virtual cable is attached. Unplugging always resolves to `DISCONNECTED`.
+
+This is deliberately a safety gate, not a claim that Recovery/DFU now boots. The current JNI/portable runtime still has no boot-mode transition or readback API, so no UI action can yet produce a confirmed Recovery/DFU observation.
+
+## Boot-chain findings
+
+The upstream QEMU board notes clarify why the two targets need different work:
+- **n18ap:** iOS 4.2.1 currently enters the kernel through FirmwareKit KBoot, described by the board notes as an iBoot stand-in. KBoot boots the existing system; it does not provide a real iBoot Recovery/DFU transition.
+- **n81ap:** the current profile also enters through KBoot. Its board notes explicitly state that nothing runs through iBoot yet; the real NAND boot blocks and LLB/iBoot path are still outstanding.
+- Therefore, the next genuine implementation step is a board-specific boot-chain backend that can load and verify the appropriate boot-stage images, report the resulting guest mode, and expose a virtual USB enumeration identity. It must not infer Recovery/DFU from a UI selection or cable state.
+
 ## Supported targets
 
 - iPod touch 3G (iPod3,1 / n18ap), with the currently documented tested profile iOS 4.2.1.

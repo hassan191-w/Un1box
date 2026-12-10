@@ -38,8 +38,10 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val ChargerMetal = Color(0xFFBFC8D2)
 private val ChargerBlue = Color(0xFF3B9DFF)
+
+private fun GuestHost.setVirtualUsbConnection(attached: Boolean): String =
+    (this as? MainActivity)?.setVirtualUsbConnection(attached) ?: "Virtual cable control is unavailable in this screen."
 
 /**
  * Interactive, in-app 30-pin charger scene for the iPod touch 3G/4G.
@@ -64,6 +66,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
     val targetY = with(density) { -42.dp.toPx() }
     val canControl = host.status == "running" || host.status == "paused"
     val supportedBoard = VirtualPowerRules.supportsCharger(device.board)
+    val supportsCharging = VirtualPowerRules.supportsCharging(device.board)
 
     // Re-apply the saved virtual accessory state only after a guest session is active.
     LaunchedEffect(recordId, canControl) {
@@ -72,9 +75,14 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             return@LaunchedEffect
         }
         if (prefs.getBoolean(plugKey, false)) {
-            val result = withContext(Dispatchers.IO) { host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(true)) }
+            val result = withContext(Dispatchers.IO) {
+                val cable = host.setVirtualUsbConnection(true)
+                if (cable.isNotEmpty()) cable
+                else host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(supportsCharging))
+            }
             connected = result.isEmpty()
             if (!connected) {
+                withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
                 prefs.edit().putBoolean(plugKey, false).apply()
                 error = result
             } else {
@@ -108,7 +116,11 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             scope.launch {
                 busy = true
                 error = ""
-                val result = withContext(Dispatchers.IO) { host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(false)) }
+                val result = withContext(Dispatchers.IO) {
+                    val battery = host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(false))
+                    val cable = host.setVirtualUsbConnection(false)
+                    if (battery.isNotEmpty()) battery else cable
+                }
                 if (result.isEmpty()) {
                     connected = false
                     prefs.edit().putBoolean(plugKey, false).apply()
@@ -124,7 +136,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Text("⚡", style = MaterialTheme.typography.headlineMedium, color = ChargerBlue) },
+        icon = { Text(if (supportsCharging) "⚡" else "🔌", style = MaterialTheme.typography.headlineMedium, color = ChargerBlue) },
         title = { Text("iPod original-style charger", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -132,7 +144,8 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                     when {
                         !supportedBoard -> "This accessory scene is for iPod touch 3G and 4G."
                         !canControl -> "Start the emulated iPod first to connect its virtual charger."
-                        connected -> "Charger connected to the emulated iPod."
+                        connected && supportsCharging -> "Charger connected; the emulated PMU accepted the charging state."
+                        connected -> "Cable connected. This iPod touch 4G engine profile has no charger-current model yet."
                         else -> "Drag the 30-pin plug into the port, or tap the plug to connect automatically."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -168,7 +181,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                         ) {
                             Text("iPod", Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
                                 color = Color(0xFFB8C7D8), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(if (connected) "Charging" else "Ready",
+                            Text(if (connected && supportsCharging) "Charging" else if (connected) "Connected" else "Ready",
                                 Modifier.align(Alignment.Center).padding(top = 20.dp),
                                 color = if (connected) Color(0xFF72C6FF) else Color(0xFF9AA7B5),
                                 style = MaterialTheme.typography.labelMedium)
@@ -250,7 +263,9 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                     },
                     onValueChangeFinished = {
                         if (canControl) scope.launch {
-                            val result = withContext(Dispatchers.IO) { host.setBattery(level, if (connected) 1 else 2) }
+                            val result = withContext(Dispatchers.IO) {
+                                host.setBattery(level, VirtualPowerRules.chargingValue(connected && supportsCharging))
+                            }
                             if (result.isNotEmpty()) error = result
                         }
                     },

@@ -46,4 +46,6 @@ internal object VirtualPowerRules {
     /** Runtime battery API: 1 = charging, 2 = explicitly not charging. */
     fun chargingValue(pluggedIn: Boolean): Int = if (pluggedIn) 1 else 2
     fun supportsCharger(board: String?): Boolean = board == "n18ap" || board == "n81ap"
+    /** The current QEMU N18 D1755 model accepts charging; N81's D1815 profile has no charger model yet. */
+    fun supportsCharging(board: String?): Boolean = board == "n18ap"
 }

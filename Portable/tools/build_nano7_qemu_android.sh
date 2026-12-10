@@ -52,6 +52,7 @@ old = "CONF=(--target-list=arm-softmmu"
 new = """CONF=(--target-list=arm-softmmu
       --cross-prefix= --host-cc=cc --cpu=aarch64
       --cc="$ANDROID_CC" --cxx="$ANDROID_CXX" --disable-containers
+      --disable-virtfs
       --disable-vhost-user --disable-vhost-user-blk-server
       --disable-vhost-kernel --disable-vhost-vdpa
       --disable-vhost-net --disable-vhost-crypto

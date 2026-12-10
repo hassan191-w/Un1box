@@ -4,8 +4,8 @@ This feature is for the emulated iPod touch guest only. It must never change or 
 
 ## Supported targets
 
-- iPod touch 3G (iPod3,1 / n18ap), iOS 5.1.1 (9B206) where the firmware profile is available.
-- iPod touch 4G (iPod4,1 / n81ap), iOS 6.1.3 (10B329) and 6.1.6 (10B500) where the firmware profile is available.
+- iPod touch 3G (iPod3,1 / n18ap), with the currently documented tested profile iOS 4.2.1.
+- iPod touch 4G (iPod4,1 / n81ap), with the currently documented tested profile iOS 6.1.6; iOS 6.1.3 can be enabled when its prepared firmware profile is present.
 - Preserve existing device-specific boot paths. Do not route these devices through the iPod touch 2G recovery path.
 
 ## Feature model

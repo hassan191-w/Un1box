@@ -55,7 +55,7 @@ internal fun Nano7Screen(onDismiss: () -> Unit) {
                         Text("Dedicated emulator profile · not an iPhone/iPod touch firmware target",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatusDot(if (packaged) "running" else "stopped")
+                            StatusDot("paused")
                             Spacer(Modifier.width(8.dp))
                             Text(if (packaged) "NanoEmu engine packaged" else "NanoEmu engine not included",
                                 style = MaterialTheme.typography.labelLarge)

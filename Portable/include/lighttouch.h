@@ -388,6 +388,8 @@ typedef struct {
 lt_status lt_runtime_motion(lt_runtime *, const lt_motion *, lt_error *);
 /* Set the board's battery level (0..100) and charging state (0 auto, 1 charging, 2 not charging). */
 lt_status lt_runtime_battery(lt_runtime *, uint32_t level, uint32_t charging, lt_error *);
+/* Toggle the emulated device's dock/USB cable presence; never touches host USB. */
+lt_status lt_runtime_usb_connection(lt_runtime *, int attached, lt_error *);
 /* Display mapping excludes letterboxes; rotation 0/90/180/270 clockwise. */
 /* Sensor frame conversion and clock-domain conversion live in native domain.
  * source_timestamp_ns and source_now_ns use the same adapter clock; monotonic

@@ -63,6 +63,20 @@ if s.count(old) != 1:
 p.write_text(s.replace(old, new, 1))
 PY
 
+# Android's Bionic libc does not expose POSIX shm_open/shm_unlink like the
+# desktop POSIX hosts supported by this QEMU backend. Nano7 does not use the
+# optional memory-backend-shm device, so omit only that backend at Meson time.
+python3 - "$SRC/emulator/vendor/qemu-9.1.2/backends/meson.build" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "  system_ss.add([files('hostmem-shm.c'), rt])"
+if s.count(old) != 1:
+    raise SystemExit("Unexpected QEMU hostmem-shm registration; refusing an unreviewed patch")
+s = s.replace(old, "  # hostmem-shm omitted for Android: Bionic lacks shm_open/shm_unlink.")
+p.write_text(s)
+PY
+
 # The upstream script normally downloads Ubuntu .debs. A marker prevents that
 # host-only path; the wrapper below exposes only the Android-built .pc files.
 mkdir -p "$EMULATOR/sysroot/root/usr/bin"

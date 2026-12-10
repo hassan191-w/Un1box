@@ -63,10 +63,11 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit, onOpenFiles: () -> Unit = {}) {
     var confirmStop by remember { mutableStateOf(false) }
+    var nano7Open by remember { mutableStateOf(false) }
     var dockHeight by remember { mutableStateOf(0) }
     Ios6WallpaperPage(Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            HomeTopBar(host, onOpenFiles)
+            HomeTopBar(host, onOpenFiles) { nano7Open = true }
             // The device fits this room, but its drawing runs on under the dock and off the screen's sides and
             // bottom; only the top stays clear, cut where the top bar ends.
             Box(Modifier.weight(1f).fillMaxWidth().drawWithContent {
@@ -106,11 +107,12 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
         }
     }
     if (confirmStop) StopDialog(host) { confirmStop = false }
+    if (nano7Open) Nano7Screen { nano7Open = false }
 }
 
 /** The iOS 6 navigation bar: the selected device on the left, its session state on the right. */
 @Composable
-private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
+private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit, onOpenNano7: () -> Unit) {
     val device = host.selected
     var bootMenuExpanded by remember { mutableStateOf(false) }
     Ios6NavBar(
@@ -121,6 +123,7 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
                 Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
                 Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
+                Ios6BarButton(icon = LtIcons.Code, label = "Nano 7", onClick = onOpenNano7, tag = "open_nano7")
                 if ((device?.board == "n72ap" && device.build in setOf("7E18", "8C148")) ||
                     (device?.board == "k48ap" && device.build == "9B206")) {
                     Box {

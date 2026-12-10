@@ -53,7 +53,7 @@ name: Android perf APK
 
 on:
   push:
-    branches: [fix/inprocess-irecovery-upload]
+    branches: [fix/inprocess-irecovery-upload, feat/ipod-nano-7g-emulator]
     paths:
       - "Android/native-services/recovery/irecovery_transport.inc"
       - "Android/native-services/recovery/**"

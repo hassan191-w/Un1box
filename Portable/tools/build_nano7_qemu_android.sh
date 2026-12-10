@@ -66,7 +66,7 @@ PY
 # Android's Bionic libc does not expose POSIX shm_open/shm_unlink like the
 # desktop POSIX hosts supported by this QEMU backend. Nano7 does not use the
 # optional memory-backend-shm device, so omit only that backend at Meson time.
-python3 - "$SRC/emulator/vendor/qemu-9.1.2/backends/meson.build" <<'PY'
+python3 - "$SRC/vendor/qemu-9.1.2/backends/meson.build" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 s = p.read_text()

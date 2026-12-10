@@ -75,21 +75,33 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             return@LaunchedEffect
         }
         val savedPlugged = prefs.getBoolean(plugKey, false)
-        val result = withContext(Dispatchers.IO) {
+        val (cableResult, batteryResult) = withContext(Dispatchers.IO) {
             val cable = host.setVirtualUsbConnection(savedPlugged)
-            if (cable.isNotEmpty()) cable
-            else host.setBattery(
-                VirtualPowerRules.clampLevel(level),
-                VirtualPowerRules.chargingValue(savedPlugged && supportsCharging)
-            )
+            val battery = if (cable.isEmpty()) {
+                host.setBattery(
+                    VirtualPowerRules.clampLevel(level),
+                    VirtualPowerRules.chargingValue(savedPlugged && supportsCharging)
+                )
+            } else ""
+            cable to battery
         }
-        connected = savedPlugged && result.isEmpty()
+        val result = cableResult.ifEmpty { batteryResult }
+        connected = savedPlugged && cableResult.isEmpty() && result.isEmpty()
         if (result.isNotEmpty()) {
-            if (savedPlugged) {
-                withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
+            if (savedPlugged && cableResult.isEmpty()) {
+                val rollback = withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
+                if (rollback.isEmpty()) {
+                    prefs.edit().putBoolean(plugKey, false).apply()
+                } else {
+                    // Keep the persisted/UI state truthful if the cable could not be detached.
+                    connected = true
+                    prefs.edit().putBoolean(plugKey, true).apply()
+                    error = "$result (cable rollback failed: $rollback)"
+                }
+            } else {
                 prefs.edit().putBoolean(plugKey, false).apply()
             }
-            error = result
+            if (error.isEmpty()) error = result
         }
         connectorY.snapTo(if (connected) targetY else 0f)
     }
@@ -101,16 +113,32 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                 error = ""
                 connectorX.animateTo(0f, tween(180))
                 connectorY.animateTo(targetY, tween(420))
-                val result = withContext(Dispatchers.IO) {
+                val (cableResult, batteryResult) = withContext(Dispatchers.IO) {
                     val cable = host.setVirtualUsbConnection(true)
-                    if (cable.isNotEmpty()) cable
-                    else host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(supportsCharging))
+                    val battery = if (cable.isEmpty()) {
+                        host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(supportsCharging))
+                    } else ""
+                    cable to battery
                 }
+                val result = cableResult.ifEmpty { batteryResult }
                 if (result.isEmpty()) {
                     connected = true
                     prefs.edit().putBoolean(plugKey, true).apply()
+                } else if (cableResult.isEmpty()) {
+                    val rollback = withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
+                    if (rollback.isEmpty()) {
+                        connected = false
+                        prefs.edit().putBoolean(plugKey, false).apply()
+                        connectorY.animateTo(0f, tween(260))
+                        error = result
+                    } else {
+                        connected = true
+                        prefs.edit().putBoolean(plugKey, true).apply()
+                        error = "$result (cable rollback failed: $rollback)"
+                    }
                 } else {
-                    withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
+                    connected = false
+                    prefs.edit().putBoolean(plugKey, false).apply()
                     error = result
                     connectorY.animateTo(0f, tween(260))
                 }

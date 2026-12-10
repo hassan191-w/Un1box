@@ -31,6 +31,12 @@ A cable-only connection, an unconfirmed mode, or a normal KBoot guest resolves t
 
 This is deliberately a safety gate, not a claim that Recovery/DFU now boots. The current JNI/portable runtime still has no boot-mode transition or readback API, so no UI action can yet produce a confirmed Recovery/DFU observation.
 
+## Desktop-style virtual computer utility
+
+An original Compose desktop-style companion window is now present in `VirtualComputerUtility.kt`. It displays the emulated device identity, virtual cable state, detected mode, and tool availability. Recovery and DFU assistants are gated independently by the confirmed session state; firmware restore stays locked until a real restore backend exists.
+
+The UI is intentionally a reusable component and is not wired to a fake mode selector. The Android runtime currently cannot report a confirmed Recovery/DFU observation, so the component cannot truthfully be opened as a live Recovery/DFU session yet. This avoids a cosmetic screen being mistaken for a functioning restore tool.
+
 ## Boot-chain findings
 
 The upstream QEMU board notes clarify why the two targets need different work:

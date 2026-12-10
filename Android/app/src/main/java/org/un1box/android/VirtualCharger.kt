@@ -85,7 +85,10 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
         }
         connected = savedPlugged && result.isEmpty()
         if (result.isNotEmpty()) {
-            if (savedPlugged) prefs.edit().putBoolean(plugKey, false).apply()
+            if (savedPlugged) {
+                withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
+                prefs.edit().putBoolean(plugKey, false).apply()
+            }
             error = result
         }
         connectorY.snapTo(if (connected) targetY else 0f)

@@ -158,6 +158,12 @@ impl UdifImage {
             .iter()
             .filter(|c| c.kind != Kind::Zero && c.sector < range.end && c.sector + c.sectors > range.start)
             .collect();
+        // Android phones have tighter memory budgets: UDIF zlib chunks hold both compressed input and
+        // decompressed output in memory. Decode one chunk at a time there to cap peak memory. Desktop keeps
+        // bounded parallelism for throughput.
+        #[cfg(target_os = "android")]
+        let workers = 1usize;
+        #[cfg(not(target_os = "android"))]
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
         let failed = AtomicBool::new(false);
         let error = Mutex::new(None);

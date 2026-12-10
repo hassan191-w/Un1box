@@ -98,11 +98,16 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                 error = ""
                 connectorX.animateTo(0f, tween(180))
                 connectorY.animateTo(targetY, tween(420))
-                val result = withContext(Dispatchers.IO) { host.setBattery(level, 1) }
+                val result = withContext(Dispatchers.IO) {
+                    val cable = host.setVirtualUsbConnection(true)
+                    if (cable.isNotEmpty()) cable
+                    else host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(supportsCharging))
+                }
                 if (result.isEmpty()) {
                     connected = true
                     prefs.edit().putBoolean(plugKey, true).apply()
                 } else {
+                    withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
                     error = result
                     connectorY.animateTo(0f, tween(260))
                 }
@@ -116,18 +121,19 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             scope.launch {
                 busy = true
                 error = ""
-                val result = withContext(Dispatchers.IO) {
+                val (batteryResult, cableResult) = withContext(Dispatchers.IO) {
                     val battery = host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(false))
                     val cable = host.setVirtualUsbConnection(false)
-                    if (battery.isNotEmpty()) battery else cable
+                    battery to cable
                 }
-                if (result.isEmpty()) {
+                if (cableResult.isEmpty()) {
                     connected = false
                     prefs.edit().putBoolean(plugKey, false).apply()
                     connectorY.animateTo(0f, tween(360))
                     connectorX.animateTo(0f, tween(180))
+                    if (batteryResult.isNotEmpty()) error = batteryResult
                 } else {
-                    error = result
+                    error = cableResult.ifEmpty { batteryResult }
                 }
                 busy = false
             }

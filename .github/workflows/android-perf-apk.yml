@@ -269,7 +269,9 @@ jobs:
       # gated on this: the Gradle property that carries --jailbreak and stages libjbBz2.so, the names below,
       # and the release tag. A normal run has "false".
       DECLARED_JAILBREAK: ${{ inputs.jailbreak || 'false' }}
-      NANO7_RUN_ID: ${{ inputs.nano7_run_id || '' }}
+      # Pin the last successful Android ARM64 Nano7 build for feature-branch APKs.
+      # Manual runs can override this with nano7_run_id.
+      NANO7_RUN_ID: ${{ inputs.nano7_run_id || '48472257758' }}
       MESON: ${{ github.workspace }}/meson/bin/meson
 
     steps:

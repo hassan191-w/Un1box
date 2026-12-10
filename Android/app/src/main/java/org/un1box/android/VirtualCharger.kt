@@ -38,7 +38,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val ChargerDark = Color(0xFF171B22)
 private val ChargerMetal = Color(0xFFBFC8D2)
 private val ChargerBlue = Color(0xFF3B9DFF)
 
@@ -64,7 +63,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
     val connectorY = remember(recordId) { Animatable(0f) }
     val targetY = with(density) { -42.dp.toPx() }
     val canControl = host.status == "running" || host.status == "paused"
-    val supportedBoard = device.board == "n18ap" || device.board == "n81ap"
+    val supportedBoard = VirtualPowerRules.supportsCharger(device.board)
 
     // Re-apply the saved virtual accessory state only after a guest session is active.
     LaunchedEffect(recordId, canControl) {
@@ -73,7 +72,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             return@LaunchedEffect
         }
         if (prefs.getBoolean(plugKey, false)) {
-            val result = withContext(Dispatchers.IO) { host.setBattery(level, 1) }
+            val result = withContext(Dispatchers.IO) { host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(true)) }
             connected = result.isEmpty()
             if (!connected) {
                 prefs.edit().putBoolean(plugKey, false).apply()
@@ -109,7 +108,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             scope.launch {
                 busy = true
                 error = ""
-                val result = withContext(Dispatchers.IO) { host.setBattery(level, 2) }
+                val result = withContext(Dispatchers.IO) { host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(false)) }
                 if (result.isEmpty()) {
                     connected = false
                     prefs.edit().putBoolean(plugKey, false).apply()
@@ -246,7 +245,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                 Slider(
                     value = level.toFloat(),
                     onValueChange = {
-                        level = it.roundToInt().coerceIn(0, 100)
+                        level = VirtualPowerRules.clampLevel(it.roundToInt())
                         prefs.edit().putInt(levelKey, level).apply()
                     },
                     onValueChangeFinished = {

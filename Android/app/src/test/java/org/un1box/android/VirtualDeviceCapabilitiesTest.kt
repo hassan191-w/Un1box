@@ -35,5 +35,7 @@ class VirtualDeviceCapabilitiesTest {
         assertTrue(VirtualPowerRules.supportsCharger("n81ap"))
         assertFalse(VirtualPowerRules.supportsCharger("k48ap"))
         assertFalse(VirtualPowerRules.supportsCharger(null))
+        assertTrue(VirtualPowerRules.supportsCharging("n18ap"))
+        assertFalse("N81 currently has no modeled charger current", VirtualPowerRules.supportsCharging("n81ap"))
     }
 }

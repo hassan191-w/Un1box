@@ -25,7 +25,7 @@ internal data class GuestBootCapabilities(
 internal object GuestBootCapabilityProfiles {
     fun forBoard(board: String?): GuestBootCapabilities = when (board) {
         "n18ap", "n81ap" -> GuestBootCapabilities(
-            board = board,
+            board = board.orEmpty(),
             normal = true,
             recovery = false,
             dfu = false,

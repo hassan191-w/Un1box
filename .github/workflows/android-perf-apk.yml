@@ -165,7 +165,10 @@ on:
         options:
           - "false"
           - "true"
-        default: "false"
+        default: "false"      nano7_run_id:
+        description: Successful Nano7 ARM64 build run ID (optional; packages Nano7 QEMU into this APK)
+        required: false
+        default: ""
   # The jailbreak build's entry point (jailbreak-apk.yml): the same build, with preparation passing
   # --jailbreak and libjbBz2.so shipped for it. Only the inputs that workflow sets are declared here; the rest
   # keep the workflow_dispatch defaults above.
@@ -204,7 +207,10 @@ on:
       jailbreak:
         description: Build the jailbreak APK (--jailbreak on every preparation, libjbBz2.so shipped)
         type: string
-        default: "false"
+        default: "false"      nano7_run_id:
+        description: Successful Nano7 ARM64 build run ID (optional)
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -261,11 +267,23 @@ jobs:
       # gated on this: the Gradle property that carries --jailbreak and stages libjbBz2.so, the names below,
       # and the release tag. A normal run has "false".
       DECLARED_JAILBREAK: ${{ inputs.jailbreak || 'false' }}
+      NANO7_RUN_ID: ${{ inputs.nano7_run_id || '' }}
       MESON: ${{ github.workspace }}/meson/bin/meson
 
     steps:
       - name: Check out this fork
         uses: actions/checkout@v4
+
+      # Optional Nano7 executable from the successful standalone ARM64 build.
+      - name: Download Nano7 ARM64 executable
+        if: env.NANO7_RUN_ID != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: nano7-qemu-android-arm64-experimental
+          path: ci/nano7
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.NANO7_RUN_ID }}
 
       - name: Check engine patch defaults
         run: python3 tests/engine-patches/run.py
@@ -1186,6 +1204,11 @@ jobs:
       - name: Build the APK
         working-directory: Android
         run: |
+          nano7_args=()
+          if [ -n "$NANO7_RUN_ID" ]; then
+            test -s "$GITHUB_WORKSPACE/ci/nano7/qemu-system-arm"
+            nano7_args=(-Pnano7QemuDir="$GITHUB_WORKSPACE/ci/nano7")
+          fi
           # A selected ARM64 ANGLE provider is staged by the Gradle task from these five
           # properties; with none set the generated provider directory stays empty.
           angle_args=()
@@ -1204,6 +1227,7 @@ jobs:
             -PportableDir="$GITHUB_WORKSPACE/Portable" \
             -PqemuSource="$GITHUB_WORKSPACE/qemu-ios" \
             -PengineRoot="$GITHUB_WORKSPACE/ci/engine" \
+            "${nano7_args[@]}" \
             -PfirmwareKitDir="$GITHUB_WORKSPACE/ci/firmwarekit/android" \
             -PguestToolsDir="$GITHUB_WORKSPACE/ci/guest-tools" \
             -PmobileServicesArm64="$GITHUB_WORKSPACE/ci/mobile-services/arm64-v8a" \

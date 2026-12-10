@@ -1,5 +1,10 @@
 package org.un1box.android
 
+/** The UI host's narrow bridge to the virtual guest USB cable; no Android USB access. */
+internal interface VirtualUsbHost {
+    fun setVirtualUsbConnection(attached: Boolean): String
+}
+
 /** Boot modes are guest states, not UI labels. */
 internal enum class GuestBootMode { NORMAL, RECOVERY, DFU }
 

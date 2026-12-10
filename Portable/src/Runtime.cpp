@@ -149,8 +149,9 @@ struct Engine {
     // Optional: the vibration motor (engines before API 2.2 lack it).
     decltype(&qemu_ios_ui_vibrator) vibrator = nullptr;
     void (*storage_sync_hold)(bool) = nullptr;  // qemu_ios_storage_sync_hold; typed here so older headers build
-    // Optional: the battery level/charging control.
+    // Optional: the battery level/charging and emulated dock-cable controls.
     decltype(&qemu_ios_ui_battery) battery_set = nullptr;
+    decltype(&qemu_ios_ui_usb_connection) usb_connection = nullptr;
     template <class F> F symbol(const char *n) {
         auto p = dlsym(library, n);
         require(p, std::string("engine symbol missing: ") + n, LT_UNSUPPORTED);
@@ -228,6 +229,7 @@ struct Engine {
             storage_sync_hold =
                 reinterpret_cast<decltype(storage_sync_hold)>(dlsym(library, "qemu_ios_storage_sync_hold"));
             battery_set = reinterpret_cast<decltype(battery_set)>(dlsym(library, "qemu_ios_ui_battery"));
+            usb_connection = reinterpret_cast<decltype(usb_connection)>(dlsym(library, "qemu_ios_ui_usb_connection"));
         } catch (...) {
             dlclose(library);
             library = nullptr;
@@ -1190,6 +1192,15 @@ lt_status lt_runtime_battery(lt_runtime *r, uint32_t level, uint32_t charging, l
         lt::require(level <= 100 && charging <= 2, "battery level 0..100 and charging 0..2", LT_INVALID);
         lt::require(r->engine->battery_set(int(level), int(charging)),
                     "this machine has no battery", LT_UNSUPPORTED);
+    });
+}
+lt_status lt_runtime_usb_connection(lt_runtime *r, int attached, lt_error *e) {
+    return lt::guard(e, [&] {
+        lt::require(r && r->started && !r->done && !r->stopping, "runtime not active", LT_AGAIN);
+        lt::require(attached == 0 || attached == 1, "USB cable state must be 0 or 1", LT_INVALID);
+        lt::require(r->engine->usb_connection, "this engine has no virtual USB cable control", LT_UNSUPPORTED);
+        lt::require(r->engine->usb_connection(attached != 0),
+                    "this machine has no virtual USB cable input", LT_UNSUPPORTED);
     });
 }
 lt_status lt_runtime_vibrator(lt_runtime *r, lt_vibrator_info *out, lt_error *e) {

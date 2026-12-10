@@ -74,21 +74,21 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             connected = false
             return@LaunchedEffect
         }
-        if (prefs.getBoolean(plugKey, false)) {
-            val result = withContext(Dispatchers.IO) {
-                val cable = host.setVirtualUsbConnection(true)
-                if (cable.isNotEmpty()) cable
-                else host.setBattery(VirtualPowerRules.clampLevel(level), VirtualPowerRules.chargingValue(supportsCharging))
-            }
-            connected = result.isEmpty()
-            if (!connected) {
-                withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
-                prefs.edit().putBoolean(plugKey, false).apply()
-                error = result
-            } else {
-                connectorY.snapTo(targetY)
-            }
+        val savedPlugged = prefs.getBoolean(plugKey, false)
+        val result = withContext(Dispatchers.IO) {
+            val cable = host.setVirtualUsbConnection(savedPlugged)
+            if (cable.isNotEmpty()) cable
+            else host.setBattery(
+                VirtualPowerRules.clampLevel(level),
+                VirtualPowerRules.chargingValue(savedPlugged && supportsCharging)
+            )
         }
+        connected = savedPlugged && result.isEmpty()
+        if (result.isNotEmpty()) {
+            if (savedPlugged) prefs.edit().putBoolean(plugKey, false).apply()
+            error = result
+        }
+        connectorY.snapTo(if (connected) targetY else 0f)
     }
 
     val connect: () -> Unit = {

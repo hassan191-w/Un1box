@@ -29,6 +29,9 @@ internal fun Nano7Screen(onDismiss: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var probeResult by remember { mutableStateOf<String?>(null) }
     var probeFailed by remember { mutableStateOf(false) }
+    var displayChecking by remember { mutableStateOf(false) }
+    var displayResult by remember { mutableStateOf<String?>(null) }
+    var displayFailed by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -105,6 +108,45 @@ internal fun Nano7Screen(onDismiss: () -> Unit) {
                     }
                 }
 
+                Text("DISPLAY BRIDGE PREFLIGHT", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Android display backend", fontWeight = FontWeight.SemiBold)
+                        Text("Check which display protocols were compiled into the ARM64 QEMU executable before wiring a private local viewer. This check does not start a guest.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(
+                            onClick = {
+                                if (!displayChecking && packaged) {
+                                    displayChecking = true
+                                    displayResult = null
+                                    displayFailed = false
+                                    Thread({
+                                        val result = runCatching { Nano7Backend.displayBackends(context) }
+                                        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
+                                            displayChecking = false
+                                            displayFailed = result.isFailure
+                                            displayResult = result.fold(
+                                                onSuccess = { it.trim().ifBlank { "QEMU returned an empty display-backend list." } },
+                                                onFailure = { it.message ?: "Display probe failed." }
+                                            )
+                                        }
+                                    }, "nano7-display-probe").start()
+                                }
+                            },
+                            enabled = packaged && !displayChecking,
+                            modifier = Modifier.fillMaxWidth().testTag("nano7_display_probe")
+                        ) {
+                            if (displayChecking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Text("Check display support")
+                        }
+                        displayResult?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                color = if (displayFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+
                 Text("SYSTEM IMAGE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold)
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -127,7 +169,13 @@ internal fun Nano7Screen(onDismiss: () -> Unit) {
                         StatusLine("Android ARM64 build", if (packaged) "Packaged" else "Not packaged")
                         StatusLine("QEMU runtime probe", probeResult?.let { if (probeFailed) "Failed" else "Checked" } ?: "Not run")
                         StatusLine("RetailOS boot assets", "Not installed")
-                        StatusLine("Display / input bridge", "Not implemented")
+                        StatusLine("Display backend", when {
+                            displayFailed -> "Probe failed"
+                            displayResult == null -> "Not checked"
+                            displayResult.contains("vnc", ignoreCase = true) -> "VNC available · viewer pending"
+                            else -> "No VNC backend detected"
+                        })
+                        StatusLine("Touch/input bridge", "Not implemented")
                     }
                 }
                 Text("The Start button will become available when the guest boot bundle and Nano7 display/input runner are implemented and validated.",

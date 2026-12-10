@@ -371,6 +371,9 @@ class EngineService : Service() {
         override fun setBattery(level: Int, charging: Int): String = Native.setBattery(level, charging).also {
             if (it.isNotEmpty()) error = it
         }
+        override fun setUsbConnection(attached: Boolean): String = Native.setUsbConnection(attached).also {
+            if (it.isNotEmpty()) error = it
+        }
         override fun modemCommand(property: String, value: String): String = Native.modemCommand(property, value).also {
             if (it.isNotEmpty()) error = it
         }

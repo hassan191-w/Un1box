@@ -35,6 +35,8 @@ interface IEngine {
     void button(int button, boolean down);
     /** Fake battery and cellular drives: "" or the refusal to show. */
     String setBattery(int level, int charging);
+    /** Emulated guest cable presence only; never touches the Android host USB stack. */
+    String setUsbConnection(boolean attached);
     String modemCommand(String property, String value);
     String touch(long timestampNanos, in int[] ids, in int[] phases, in float[] coordinates, int width, int height, int rotation);
     void cancelInput();

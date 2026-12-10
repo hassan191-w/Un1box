@@ -88,6 +88,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
         val result = cableResult.ifEmpty { batteryResult }
         connected = savedPlugged && cableResult.isEmpty() && result.isEmpty()
         if (result.isNotEmpty()) {
+            error = result
             if (savedPlugged && cableResult.isEmpty()) {
                 val rollback = withContext(Dispatchers.IO) { host.setVirtualUsbConnection(false) }
                 if (rollback.isEmpty()) {
@@ -101,7 +102,6 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
             } else {
                 prefs.edit().putBoolean(plugKey, false).apply()
             }
-            if (error.isEmpty()) error = result
         }
         connectorY.snapTo(if (connected) targetY else 0f)
     }

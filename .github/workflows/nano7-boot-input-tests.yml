@@ -7,6 +7,8 @@ on:
       - "Portable/src/Nano7BootInputs.hpp"
       - "Portable/tests/Nano7BootInputs.cpp"
       - "Portable/src/Nano7MemoryMap.hpp"
+      - "Portable/src/Nano7SyntheticState.hpp"
+      - "Portable/tests/Nano7SyntheticState.cpp"
       - "Portable/tests/Nano7MemoryMap.cpp"
       - "Portable/src/Nano7FirmwareCatalog.hpp"
       - "Portable/tests/Nano7FirmwareCatalog.cpp"
@@ -58,6 +60,10 @@ jobs:
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7MemoryMap.cpp -o "$RUNNER_TEMP/nano7-memory-map-test"
           "$RUNNER_TEMP/nano7-memory-map-test"
+          "$CXX" -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            Portable/tests/Nano7SyntheticState.cpp -o "$RUNNER_TEMP/nano7-synthetic-state-test"
+          "$RUNNER_TEMP/nano7-synthetic-state-test"
           "$CXX" -std=c++17 -Wall -Wextra -Werror -UNDEBUG \
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             Portable/tests/Nano7FirmwareCatalog.cpp -o "$RUNNER_TEMP/nano7-firmware-catalog-test"

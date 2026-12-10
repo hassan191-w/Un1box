@@ -50,6 +50,10 @@ name: Android perf APK
 # "Required reviewers" ticks the gate; without one GitHub uses the environment ungated and runs start at once.
 
 on:
+  push:
+    branches: [feat/ipod-touch-battery-usb-simulation]
+    paths:
+      - .github/workflows/android-perf-apk.yml
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
@@ -292,7 +296,7 @@ jobs:
             [ "$package_workflow" = "$CURRENT_WORKFLOW_SHA" ]
           }
 
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 360); do
             if [ -n "$REQUESTED_RUN_ID" ]; then
               CANDIDATES="$REQUESTED_RUN_ID"
             else
@@ -343,7 +347,7 @@ jobs:
               done <<< "$PENDING_RUNS"
               [ "$MATCHING_PENDING" -gt 0 ] || break
             fi
-            echo "Waiting for a matching serial-49 guest-package artifact ($attempt/30)..."
+            echo "Waiting for a matching serial-49 guest-package artifact ($attempt/360)..."
             sleep 20
           done
 

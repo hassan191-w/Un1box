@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 private val ChargerBlue = Color(0xFF3B9DFF)
 
 private fun GuestHost.setVirtualUsbConnection(attached: Boolean): String =
-    (this as? MainActivity)?.setVirtualUsbConnection(attached) ?: "Virtual cable control is unavailable in this screen."
+    (this as? VirtualUsbHost)?.setVirtualUsbConnection(attached) ?: "Virtual cable control is unavailable in this screen."
 
 /**
  * Interactive, in-app 30-pin charger scene for the iPod touch 3G/4G.

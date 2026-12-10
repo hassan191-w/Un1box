@@ -95,6 +95,7 @@ private fun ButtonBar(host: GuestHost, modifier: Modifier, onInteract: () -> Uni
     var fakeCall by remember { mutableStateOf(false) }
     var fakeSms by remember { mutableStateOf(false) }
     var fakeBattery by remember { mutableStateOf(false) }
+    var chargerOpen by remember { mutableStateOf(false) }
     // The cellular drives need a modem: the iPhone boards have one, the iPods and the iPad not.
     val cellular = host.selected?.board in setOf("m68ap", "n82ap", "n88ap", "n90ap")
     val enabled = host.running
@@ -122,6 +123,7 @@ private fun ButtonBar(host: GuestHost, modifier: Modifier, onInteract: () -> Uni
                 if (fakeCall) FakeCallDialog(host) { fakeCall = false }
                 if (FAKE_SMS_OFFERED && fakeSms) FakeSmsDialog(host) { fakeSms = false }
                 if (FAKE_BATTERY_OFFERED && fakeBattery) FakeBatteryDialog(host) { fakeBattery = false }
+                if (chargerOpen) VirtualChargerDialog(host) { chargerOpen = false }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Exit full screen") }, leadingIcon = { Icon(LtIcons.FullscreenExit, null) },
                         onClick = { menu = false; host.navigate(Screen.HOME) }, modifier = Modifier.testTag("exit_fullscreen"))
@@ -140,6 +142,11 @@ private fun ButtonBar(host: GuestHost, modifier: Modifier, onInteract: () -> Uni
                     if (FAKE_BATTERY_OFFERED) {
                         DropdownMenuItem(text = { Text("Fake battery") }, leadingIcon = { Icon(LtIcons.Battery, null) },
                             onClick = { menu = false; fakeBattery = true }, enabled = host.status in listOf("running", "paused"), modifier = Modifier.testTag("fake_battery"))
+                    }
+                    if (host.selected?.board in setOf("n18ap", "n81ap")) {
+                        DropdownMenuItem(text = { Text("Connect charger") }, leadingIcon = { Icon(LtIcons.Battery, null) },
+                            onClick = { menu = false; chargerOpen = true },
+                            enabled = host.status in listOf("running", "paused"), modifier = Modifier.testTag("virtual_charger"))
                     }
                     DropdownMenuItem(text = { Text("Inspect frames") }, leadingIcon = { Icon(LtIcons.Timeline, null) },
                         onClick = { menu = false; host.openHitch() }, enabled = host.status in listOf("running", "paused"))

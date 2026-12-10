@@ -5,6 +5,12 @@ name: Build iOS guest packages
 # must be rebased before either default is advanced to a newer perf revision.
 
 on:
+  push:
+    branches: [feat/ipod-touch-battery-usb-simulation]
+    paths:
+      - .github/workflows/guest-package.yml
+      - ci/engine-patches/**
+      - tests/engine-patches/**
   pull_request:
     branches: [main]
     paths:

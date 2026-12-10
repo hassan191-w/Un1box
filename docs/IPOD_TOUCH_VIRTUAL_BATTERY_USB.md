@@ -17,8 +17,8 @@ Implement a host-side virtual accessory controller with explicit state:
 - External power: boolean, derived from charging.
 - Charger plug state: unplugged, plug-aligning, plugged-in, or disconnecting.
 - Charger presentation: original-style wall adapter, cable, and 30-pin dock connector rendered as an in-app 3D/2D interactive accessory scene.
-- USB mode: disconnected, recovery, or connected.
-- Computer session: disconnected, waiting-for-device, paired, or closed.
+- Boot/USB mode: normal, recovery, DFU, or transitioning.
+- Computer session: disconnected, waiting-for-device, recovery-connected, DFU-connected, or closed.
 - Device family/build identity: read from the selected prepared guest; never infer it from the host Android phone.
 
 The model must be persisted per emulated device record, not globally across all guests.
@@ -47,26 +47,37 @@ Changes affect only the emulated guest's virtual power/battery device. The UI mu
 
 The guest-facing battery status must be supplied through a device-model/guest-service interface appropriate to the selected iPod board. If the existing QEMU board has no battery/PMU model, add a board-specific virtual PMU/battery device and tests; do not merely draw an icon over the guest display and call it functional.
 
+## Recovery and DFU modes
+
+Provide separate, clearly labelled controls for **Enter Recovery** and **Enter DFU** for both supported iPod touch families. Also provide a return-to-normal/boot action only where the board/build backend supports it.
+
+- Recovery is a distinct guest boot/USB state. The guest display should show the appropriate recovery presentation for that device/build, and the virtual computer utility should identify it as Recovery.
+- DFU is a separate low-level guest state, not a renamed Recovery state. Its guest display remains black, while the virtual transport reports the DFU identity/state to the in-app computer utility.
+- A mode transition is asynchronous: show a transitioning state, request the board-specific guest transition, and wait for an authoritative emulator/backend acknowledgment before showing success.
+- If a board/build combination does not implement a mode, disable its control and explain why. Never fake support by changing only a label or drawing a recovery/DFU screen over a normally running guest.
+- Recovery and DFU must be independently tested on iPod touch 3G (n18ap) and iPod touch 4G (n81ap); do not assume identical boot paths or capabilities.
+- The UI must make it clear that these are modes of the emulated iPod, not the physical Android phone.
+
 ## Virtual computer connection
 
 Add a computer-connection panel inside Un1box:
-1. User chooses "Enter Recovery" for the selected emulated iPod touch.
-2. The emulator requests the supported recovery transition for that board/build and waits for the guest's reported recovery state.
-3. Only after recovery is confirmed, enable "Connect to computer".
+1. User selects Recovery or DFU for the selected emulated iPod touch.
+2. The emulator requests the supported transition and waits for the guest/backend to report the exact selected mode.
+3. Only after that mode is confirmed, enable **Connect to computer**.
 4. Pressing it opens an in-app desktop-style utility window inspired by the workflow of Legacy iOS Kit (original design, not copied branding/assets).
-5. The utility identifies the emulated device, board, firmware build, and virtual transport state.
+5. The utility identifies the emulated device, board, firmware build, and exact virtual transport state (Recovery or DFU).
 6. Provide only operations actually implemented by the emulator transport. Unsupported actions must be disabled with an explanation.
-7. "Disconnect" closes the virtual session and returns the emulator to its prior safe state.
+7. **Disconnect** closes the virtual session. It must not silently change the guest boot mode; a separate supported mode-exit action handles that.
 
 The virtual computer session must be clearly labelled as simulated/in-app. It must not pretend that a physical USB cable or an external computer is connected. Real host USB support, if added later, must be a separate explicitly authorized transport.
 
 ## Architecture boundaries
 
 - UI: Compose panel/window, independent of the guest display renderer.
-- State: per-device persisted virtual accessory state.
-- Guest interface: narrow typed commands for battery/charging and recovery status.
+- State: per-device persisted virtual accessory and boot-mode state.
+- Guest interface: narrow typed commands for battery/charging, recovery, DFU, and authoritative mode/status reporting.
 - Native/QEMU: board-specific implementation; reject unsupported board/build combinations.
-- Tests: pure state-machine tests, serialization tests, board capability tests, recovery transition tests, and UI state tests.
+- Tests: pure state-machine tests, serialization tests, board capability tests, Recovery/DFU transition tests, virtual USB identity tests, and UI state tests.
 
 ## Acceptance criteria
 
@@ -77,17 +88,19 @@ The virtual computer session must be clearly labelled as simulated/in-app. It mu
 - Charger scene shows a recognizable adapter, cable, and 30-pin plug; manual drag and one-tap connection both produce the same validated plug-in event.
 - Unplugging animates removal and clears charging only after backend acknowledgment.
 - Rapid/repeated taps and interrupted animations cannot send duplicate power events.
-- Recovery button does not claim success until the guest reports recovery.
-- Connect button is disabled until recovery is confirmed.
-- Utility window shows the selected guest identity and a truthful virtual-transport status.
-- Disconnect cleans up the session without stopping or corrupting guest storage.
+- Recovery and DFU are separate controls and separate backend states, independently capability-checked for both device families.
+- Recovery shows its supported guest presentation; DFU keeps the guest display black and reports DFU through the virtual transport.
+- A mode is never reported as entered until the emulator/backend acknowledges it.
+- Connect button is disabled until the selected Recovery or DFU state is confirmed.
+- Utility window shows the selected guest identity and exact truthful virtual-transport status.
+- Disconnect closes only the virtual computer session and does not corrupt guest storage or silently leave/change boot mode.
 - No feature changes the physical Android battery indicator or claims a real USB connection.
 
 ## Implementation order
 
 1. Inspect and extend the existing QEMU board capabilities for n18ap and n81ap.
-2. Add the virtual accessory state model and unit tests.
-3. Add the board-specific guest battery/charging interface.
-4. Add recovery-state reporting and the virtual transport state machine.
-5. Build the Compose charger interaction, battery controls, and desktop-style utility window.
-6. Run Kotlin/native tests and Android ARM64 CI; test on both guest families.
+2. Add the virtual accessory and boot-mode state models with unit tests.
+3. Add the board-specific guest battery/charging, Recovery, and DFU interfaces.
+4. Add authoritative mode reporting and virtual transport state machine.
+5. Build the Compose charger interaction, battery controls, Recovery/DFU controls, and desktop-style utility window.
+6. Run Kotlin/native tests and Android ARM64 CI; test both modes independently on both guest families.

@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
+class MainActivity : ComponentActivity(), SensorEventListener, GuestHost, VirtualUsbHost {
     private var engine by mutableStateOf<IEngine?>(null)
     private var statusState by mutableStateOf("stopped")
     // Each change of the guest's state, and each error and notice the user sees, goes into the app log (docs/LOGS.md).
@@ -558,7 +558,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         return try { worker.setBattery(level, charging) } catch (_: RemoteException) { "Guest worker unavailable" }
     }
     /** Virtual cable state for the emulated guest only; Android's USB stack is never touched. */
-    internal fun setVirtualUsbConnection(attached: Boolean): String {
+    override fun setVirtualUsbConnection(attached: Boolean): String {
         val worker = engine ?: return "No active session"
         return try { worker.setUsbConnection(attached) } catch (_: RemoteException) { "Guest worker unavailable" }
     }

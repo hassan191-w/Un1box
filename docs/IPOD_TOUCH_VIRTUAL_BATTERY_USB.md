@@ -6,7 +6,8 @@ This feature is for the emulated iPod touch guest only. It must never change or 
 
 - iPod touch 3G (iPod3,1 / n18ap), with the currently documented tested profile iOS 4.2.1.
 - iPod touch 4G (iPod4,1 / n81ap), with the currently documented tested profile iOS 6.1.6; iOS 6.1.3 can be enabled when its prepared firmware profile is present.
-- Both generations use the classic 30-pin dock-connector visual in the simulated accessory scene. Preserve existing device-specific boot paths. Do not route these devices through the iPod touch 2G recovery path.
+- Both generations use the classic 30-pin dock-connector visual in the simulated accessory scene.
+- Both devices currently use the project's kboot-based normal boot path. Preserve that path; do not route them through the iPod touch 2G recovery implementation.
 
 ## Feature model
 
@@ -22,6 +23,22 @@ Implement a host-side virtual accessory controller with explicit state:
 - Device family/build identity: read from the selected prepared guest; never infer it from the host Android phone.
 
 The model must be persisted per emulated device record, not globally across all guests.
+
+## Kboot integration and mode separation
+
+Keep kboot as the shared existing boot path for normal startup on n18ap and n81ap. Do not replace it or fork a second full emulator merely to add Recovery/DFU.
+
+Add a typed `BootModeController` above the existing kboot integration. It should accept explicit requests for Normal, Recovery, and DFU, consult a per-board capability profile, and report transitions only after the backend confirms the resulting state.
+
+- The controller must distinguish the normal kboot guest from Recovery and DFU. A UI label or a changed display alone is not a mode transition.
+- First inspect the existing kboot interface and board profiles to determine whether it can start or transition a guest into Recovery/DFU and report those states.
+- If kboot already exposes a supported entry path, adapt it through the controller without duplicating the boot implementation.
+- If kboot supports only normal startup, keep it responsible for normal mode and add a narrow, separate virtual boot-mode/USB-state backend for Recovery and DFU. This backend must integrate with the same selected guest identity and lifecycle; it must not pretend that an unsupported kboot command exists.
+- Define capabilities independently for n18ap and n81ap. Do not infer that support for one board means support for the other.
+- Recovery must provide the appropriate guest recovery presentation and a Recovery identity to the virtual computer transport.
+- DFU must provide a black guest display and a distinct DFU identity/state to the virtual computer transport. It must not be represented as Recovery with a different label.
+- If a real guest-level Recovery/DFU implementation is not available for a board/build, expose the feature as unsupported or clearly label any UI-only preview as a preview. Never report it as a working boot mode.
+- Keep the computer connection in-app and virtual. Do not add physical-device flashing, exploit, or host USB actions as part of this feature.
 
 ## Original-style charger interaction
 
@@ -75,8 +92,8 @@ The virtual computer session must be clearly labelled as simulated/in-app. It mu
 
 - UI: Compose panel/window, independent of the guest display renderer.
 - State: per-device persisted virtual accessory and boot-mode state.
-- Guest interface: narrow typed commands for battery/charging, recovery, DFU, and authoritative mode/status reporting.
-- Native/QEMU: board-specific implementation; reject unsupported board/build combinations.
+- Guest interface: narrow typed commands for battery/charging, Recovery, DFU, and authoritative mode/status reporting.
+- Native/QEMU/kboot integration: board-specific implementation; reject unsupported board/build combinations.
 - Tests: pure state-machine tests, serialization tests, board capability tests, Recovery/DFU transition tests, virtual USB identity tests, and UI state tests.
 
 ## Acceptance criteria
@@ -88,6 +105,7 @@ The virtual computer session must be clearly labelled as simulated/in-app. It mu
 - Charger scene shows a recognizable adapter, cable, and 30-pin plug; manual drag and one-tap connection both produce the same validated plug-in event.
 - Unplugging animates removal and clears charging only after backend acknowledgment.
 - Rapid/repeated taps and interrupted animations cannot send duplicate power events.
+- Kboot normal boot remains unchanged for both supported targets.
 - Recovery and DFU are separate controls and separate backend states, independently capability-checked for both device families.
 - Recovery shows its supported guest presentation; DFU keeps the guest display black and reports DFU through the virtual transport.
 - A mode is never reported as entered until the emulator/backend acknowledges it.
@@ -98,9 +116,10 @@ The virtual computer session must be clearly labelled as simulated/in-app. It mu
 
 ## Implementation order
 
-1. Inspect and extend the existing QEMU board capabilities for n18ap and n81ap.
-2. Add the virtual accessory and boot-mode state models with unit tests.
-3. Add the board-specific guest battery/charging, Recovery, and DFU interfaces.
-4. Add authoritative mode reporting and virtual transport state machine.
-5. Build the Compose charger interaction, battery controls, Recovery/DFU controls, and desktop-style utility window.
-6. Run Kotlin/native tests and Android ARM64 CI; test both modes independently on both guest families.
+1. Inspect the existing kboot interface and board-specific startup paths for n18ap and n81ap.
+2. Define per-board Normal/Recovery/DFU capability profiles without changing the existing normal boot.
+3. Add virtual accessory and boot-mode state models with unit tests.
+4. Add supported guest battery/charging and Recovery/DFU status interfaces.
+5. Add authoritative mode reporting and virtual transport state machine.
+6. Build the Compose charger interaction, battery controls, Recovery/DFU controls, and desktop-style utility window.
+7. Run Kotlin/native tests and Android ARM64 CI; test both modes independently on both guest families.

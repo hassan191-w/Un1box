@@ -60,6 +60,8 @@ internal object Native {
     external fun button(button: Int, down: Boolean): String
     /** Fake drives for the fullscreen menu: "" or the engine's refusal. */
     external fun setBattery(level: Int, charging: Int): String
+    /** Toggle the emulated guest's dock cable; does not access Android USB hardware. */
+    external fun setUsbConnection(attached: Boolean): String
     external fun modemCommand(property: String, value: String): String
     external fun touch(time: Long, ids: IntArray, phases: IntArray, xy: FloatArray, width: Int, height: Int, rotation: Int): String
     external fun cancelInput()

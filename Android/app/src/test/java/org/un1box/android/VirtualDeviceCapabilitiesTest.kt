@@ -21,6 +21,38 @@ class VirtualDeviceCapabilitiesTest {
         assertFalse(capabilities.supports(GuestBootMode.DFU))
     }
 
+    @Test fun computerUtilityRequiresBackendConfirmedRecoveryOrDfu() {
+        val waiting = VirtualComputerSessionRules.resolve(
+            GuestBootObservation(GuestBootMode.RECOVERY, backendConfirmed = false, usbAttached = true)
+        )
+        assertEquals(VirtualComputerSessionState.WAITING_FOR_DEVICE, waiting)
+        assertFalse(VirtualComputerSessionRules.canOpenUtility(waiting))
+
+        val normal = VirtualComputerSessionRules.resolve(
+            GuestBootObservation(GuestBootMode.NORMAL, backendConfirmed = true, usbAttached = true)
+        )
+        assertEquals(VirtualComputerSessionState.WAITING_FOR_DEVICE, normal)
+        assertFalse(VirtualComputerSessionRules.canOpenUtility(normal))
+
+        val recovery = VirtualComputerSessionRules.resolve(
+            GuestBootObservation(GuestBootMode.RECOVERY, backendConfirmed = true, usbAttached = true)
+        )
+        assertEquals(VirtualComputerSessionState.RECOVERY_CONNECTED, recovery)
+        assertTrue(VirtualComputerSessionRules.canOpenUtility(recovery))
+
+        val dfu = VirtualComputerSessionRules.resolve(
+            GuestBootObservation(GuestBootMode.DFU, backendConfirmed = true, usbAttached = true)
+        )
+        assertEquals(VirtualComputerSessionState.DFU_CONNECTED, dfu)
+        assertTrue(VirtualComputerSessionRules.canOpenUtility(dfu))
+
+        val unplugged = VirtualComputerSessionRules.resolve(
+            GuestBootObservation(GuestBootMode.RECOVERY, backendConfirmed = true, usbAttached = false)
+        )
+        assertEquals(VirtualComputerSessionState.DISCONNECTED, unplugged)
+        assertFalse(VirtualComputerSessionRules.canOpenUtility(unplugged))
+    }
+
     @Test fun virtualBatteryLevelIsClampedAndPlugStateMapsToRuntimeContract() {
         assertEquals(0, VirtualPowerRules.clampLevel(-10))
         assertEquals(0, VirtualPowerRules.clampLevel(0))

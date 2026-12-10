@@ -1,0 +1,76 @@
+name: Nano7 Android ARM64 headless build
+
+on:
+  push:
+    branches: [feat/ipod-nano-7g-emulator]
+    paths:
+      - "Portable/tools/build_nano7_qemu_android.sh"
+      - ".github/workflows/nano7-android-arm64.yml"
+      - "docs/NANO7_ANDROID_PORT_AUDIT.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nano7-android-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Nano7 QEMU for Android arm64-v8a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out Un1box
+        uses: actions/checkout@v4
+
+      - name: Check out pinned Android dependency builder
+        uses: actions/checkout@v4
+        with:
+          repository: KlugKlugTG/qemu-ios
+          ref: 1955aea6930119c34b968c0596dc3cd72d67e839
+          path: qemu-ios
+          fetch-depth: 1
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config git patch curl python3-venv
+
+      - name: Install Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Meson and Ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nano7-venv"
+          "$RUNNER_TEMP/nano7-venv/bin/pip" install packaging==24.0 meson==1.10.0 ninja==1.13.0
+          echo "$RUNNER_TEMP/nano7-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install NDK 28.2.13676358
+        run: |
+          sdkmanager "ndk;28.2.13676358"
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Build pinned Android ARM64 dependencies
+        run: |
+          python qemu-ios/contrib/portable/build-deps.py "$RUNNER_TEMP/nano7-deps" \
+            --abi arm64-v8a --ndk "$ANDROID_NDK_ROOT" --meson meson
+
+      - name: Build NanoEmu QEMU headless executable
+        env:
+          NANO7_ANDROID_DEPS: ${{ runner.temp }}/nano7-deps/prefix
+          NANO7_WORKDIR: ${{ runner.temp }}/nano7-source
+          NANO7_OUTPUT: ${{ github.workspace }}/nano7-android-output
+          NANO7_JOBS: "2"
+          NANO7_API: "28"
+        run: |
+          bash Portable/tools/build_nano7_qemu_android.sh
+
+      - name: Upload experimental ARM64 executable and build record
+        uses: actions/upload-artifact@v4
+        with:
+          name: nano7-qemu-android-arm64-experimental
+          path: nano7-android-output/
+          if-no-files-found: error
+          retention-days: 7

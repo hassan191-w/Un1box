@@ -122,6 +122,23 @@ providers.gradleProperty("guestToolsDir").orNull?.let { input ->
     tasks.named("preBuild").configure { dependsOn(stage) }
 }
 
+// Optional Nano7 standalone QEMU executable. It is a separate backend from LightTouch's
+// in-process iOS engine and is packaged only when a verified ARM64 build is supplied.
+providers.gradleProperty("nano7QemuDir").orNull?.let { input ->
+    val executable = file("$input/qemu-system-arm")
+    require(executable.isFile && executable.length() > 4096L) {
+        "nano7QemuDir must contain the built qemu-system-arm executable"
+    }
+    val nano7JniLibs = layout.buildDirectory.dir("generated/nano7JniLibs")
+    val stageNano7 = tasks.register<Copy>("prepareNano7Qemu") {
+        from(executable) { rename { "libnano7_qemu.so" } }
+        into(nano7JniLibs.map { it.dir("arm64-v8a") })
+        filePermissions { unix("rwxr-xr-x") }
+    }
+    android.sourceSets["main"].jniLibs.srcDir(nano7JniLibs)
+    tasks.named("preBuild").configure { dependsOn(stageNano7) }
+}
+
 // Optional private usbmuxd-qemu daemon and IPA helper (Android/packaging/build-mobile-android.py OUTPUT/arm64-v8a).
 providers.gradleProperty("mobileServicesArm64").orNull?.let { input ->
     val executables = listOf("libusbmuxd_qemu.so", "liblt_appservice.so", "libusb_recovery_bridge.so", "libirecovery_qemu.so", "libirecovery_jni.so")

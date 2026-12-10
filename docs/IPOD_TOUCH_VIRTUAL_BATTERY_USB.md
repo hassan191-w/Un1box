@@ -31,7 +31,7 @@ Recovery/DFU and computer utility:
 
 Implement a host-side virtual accessory controller with explicit state:
 
-- Battery level: integer 0..100, default 72.
+- Battery level: integer 0..100, default 80.
 - Charging: boolean, default false.
 - External power: boolean, derived from charging.
 - Charger plug state: unplugged, plug-aligning, plugged-in, or disconnecting.

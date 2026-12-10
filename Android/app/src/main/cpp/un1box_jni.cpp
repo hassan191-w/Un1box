@@ -1208,6 +1208,11 @@ JNI(setBattery) jstring JNICALL Java_org_un1box_android_Native_setBattery(JNIEnv
     if(!runtime)return string(env,"No active session");
     return string(env,result(lt_runtime_battery(runtime,unsigned(level<0?0:level),unsigned(charging<0?0:charging),&error),error));
 }
+JNI(setUsbConnection) jstring JNICALL Java_org_un1box_android_Native_setUsbConnection(JNIEnv *env,jobject,jboolean attached) {
+    std::lock_guard<std::mutex> lock(guard);lt_error error=LT_INIT(lt_error);
+    if(!runtime)return string(env,"No active session");
+    return string(env,result(lt_runtime_usb_connection(runtime,attached==JNI_TRUE?1:0,&error),error));
+}
 JNI(modemCommand) jstring JNICALL Java_org_un1box_android_Native_modemCommand(JNIEnv *env,jobject,jstring property,jstring value) {
     std::lock_guard<std::mutex> lock(guard);lt_error error=LT_INIT(lt_error);
     const char *name=property?env->GetStringUTFChars(property,nullptr):nullptr;

@@ -97,16 +97,15 @@ class FirmwareService : Service() {
             assets.open("firmware-catalog.json").use { input -> catalog.outputStream().use { input.copyTo(it) } }
             run(libs, listOf("create", "--catalog", catalog.path, "--id", firmwareId, "--ipsw", ipsw, "--out", out.path,
                 "--guest-tools", tools.path, "--cache", cache.path,
-                "--language", Locale.getDefault().toLanguageTag(),
-                // iOS 5 and later start at the Home screen, not Setup Assistant (ignored before 5, which has none)
-                "--skip-setup") +
+                "--language", Locale.getDefault().toLanguageTag()) +
                 // the iPod touch 2G's keybag boot (iOS 4) runs its SecureROM, which no IPSW carries
                 (if (bootrom.isNotEmpty()) listOf("--bootrom", bootrom) else emptyList()) +
                 // the user chose "Use anyway" for an IPSW that isn't this version's own
                 (if (unchecked) listOf("--unchecked-ipsw") else emptyList()) +
-                // This build prepares every device jailbroken (afc2, Cydia and Substrate, from the bootstrap firmwarekit
-                // downloads beside its cache). The recipes that don't support it refuse the option themselves (1.x, iPod touch 2G).
-                (if (BuildConfig.JAILBREAK) listOf("--jailbreak") else emptyList()))
+                // The iPod touch 2G (n72ap, including iOS 3.1.3) has no supported jailbreak recipe.
+                // Do not pass --jailbreak for it: firmwarekit correctly rejects that option and setup would fail.
+                (if (BuildConfig.JAILBREAK && FirmwareCatalog.load(this).firstOrNull { it.id == firmwareId }?.board != "n72ap")
+                    listOf("--jailbreak") else emptyList()))
             // create's own lease and boot logs; the device is the rest
             keepWorkLogs(out, log)
             writable(File(out, "work"))

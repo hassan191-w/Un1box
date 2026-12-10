@@ -7,7 +7,7 @@ name: Android perf APK
 # What is rebuilt: the Kotlin/Compose app, the JNI/native frontend
 # (libun1box_jni.so), the Rust preparation worker (firmwarekit, with activation
 # and iBoot32Patcher compiled in-process), the USB/app-service helpers
-# (libusbmuxd_qemu.so, liblt_appservice.so), jb-bunzip2, and the engine
+# (libusbmuxd_qemu.so, liblt_appservice.so, libusb_recovery_bridge.so, libirecovery_qemu.so), jb-bunzip2, and the engine
 # (libqemu-arm.so) from the requested engine ref. The defaults pin the engine
 # revision compatible with this patch stack; advancing it requires rebasing
 # the stack and the guest packages.
@@ -42,6 +42,8 @@ name: Android perf APK
 # the engine step with a cache-refusal message, delete the `lt-engine-*` cache
 # and re-run.
 #
+# Recovery firmware staging retains the verified N72/7E18 iBSS independently of the imported IPSW.
+# Recovery upload is performed by the pinned upstream irecovery CLI over QEMU's private transport, including its DFU completion sequence.
 # Opening a pull request (or pushing to one) starts this workflow too, but it builds nothing until a person
 # confirms it: the `confirm` job holds the run on the `perf-apk` environment, and Approve in the run's review
 # banner lets it go, so a ten-minute engine build does not start on its own while a change is still a draft. A
@@ -583,6 +585,9 @@ jobs:
             lt-cargo-arm64-${{ env.RUST_VERSION }}-${{ env.DECLARED_DEBUGGABLE }}-
             lt-cargo-arm64-${{ env.RUST_VERSION }}-
 
+      - name: Test Recovery transport wire format
+        run: sh Android/native-services/recovery/tests/run.sh
+
       # The app-service helper carries push/pull/uninstall/trust into the guest.
       # Android/native-services/lt_appservice.c is built here with the pinned libraries
       # Android/packaging/build-mobile-android.py fetches by hash, and checked for push|pull.
@@ -590,21 +595,32 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ci/mobile-services-built
-          key: lt-mobile-services-${{ hashFiles('Android/native-services/lt_appservice.c', 'Android/packaging/**', 'build-support/dependencies.json', 'build-support/patches/*') }}
+          key: lt-mobile-services-${{ hashFiles('Android/native-services/lt_appservice.c', 'Android/native-services/recovery/**', 'Android/packaging/**', 'build-support/dependencies.json', 'build-support/patches/*') }}
 
       - name: Build the guest app services for arm64 Android
         run: |
           if [ -f ci/mobile-services-built/arm64-v8a/liblt_appservice.so ] && \
-             [ -f ci/mobile-services-built/arm64-v8a/libusbmuxd_qemu.so ]; then
+             [ -f ci/mobile-services-built/arm64-v8a/libusbmuxd_qemu.so ] && \
+             [ -f ci/mobile-services-built/arm64-v8a/libusb_recovery_bridge.so ] && \
+             [ -f ci/mobile-services-built/arm64-v8a/libirecovery_qemu.so ] && \
+             [ -f ci/mobile-services-built/arm64-v8a/libirecovery_jni.so ]; then
             echo "restored from the cache"
           else
             python3 Android/packaging/build-mobile-android.py ci/mobile-services-built \
               --ndk "$ANDROID_NDK_ROOT" --jobs "$LT_JOBS"
           fi
-          for name in liblt_appservice.so libusbmuxd_qemu.so; do
+          for name in liblt_appservice.so libusbmuxd_qemu.so libusb_recovery_bridge.so libirecovery_qemu.so libirecovery_jni.so; do
             file="ci/mobile-services-built/arm64-v8a/$name"
             [ -f "$file" ] || { echo "::error::the services build left no $name"; exit 1; }
           done
+          if ! strings ci/mobile-services-built/arm64-v8a/libirecovery_qemu.so | grep -q 'IRECV_QEMU_SOCKET'; then
+            echo "::error::the libirecovery helper is missing its private RPC transport"
+            exit 1
+          fi
+          if ! strings ci/mobile-services-built/arm64-v8a/libirecovery_jni.so | grep -q 'IRECV_QEMU_SOCKET'; then
+            echo "::error::the in-process libirecovery JNI library is missing its private RPC transport"
+            exit 1
+          fi
           if strings ci/mobile-services-built/arm64-v8a/liblt_appservice.so | grep -q 'push|pull'; then
             mkdir -p ci/mobile-services/arm64-v8a
             cp ci/mobile-services-built/arm64-v8a/*.so ci/mobile-services/arm64-v8a/
@@ -1229,7 +1245,7 @@ jobs:
             echo "- engine build: arm64-v8a, NDK $ANDROID_NDK_VERSION, --android-api 29, $LT_JOBS jobs"
             echo "- engine PGO: ${{ steps.pgo.outputs.summary }}"
             echo "- firmwarekit: built from crates/lighttouch-firmware (Rust $RUST_VERSION aarch64-linux-android, activation + iBoot32Patcher compiled in-process)"
-            echo "- USB / app-service helpers: built from Android/packaging/build-mobile-android.py + Android/native-services/lt_appservice.c"
+            echo "- USB / app-service / Recovery helpers: built from Android/packaging/build-mobile-android.py (lt_appservice.c + recovery TCPUSB/RPC bridge)"
             if [ "${GUEST_TOOLS_READY:-false}" = "true" ]; then
               echo "- guest tools & serial-49 itpacks: guest-package run ${GUEST_PACKAGE_RUN_ID}"
             else
@@ -1246,8 +1262,8 @@ jobs:
               echo "- application: org.un1box.android.jb, signed with the jailbreak keystore ($LT_JB_SIGNER_SHA256):"
               echo "  its own application, so it installs beside the normal Un1box and its devices are prepared"
               echo "  again inside it"
-              echo "- jailbreak build: every preparation passes --jailbreak (afc2, Cydia and Substrate, extracted"
-              echo "  in-process from the pinned Legacy-iOS-Kit bootstrap in crates/lighttouch-firmware/src/cydia.rs),"
+              echo "- jailbreak build: every preparation passes --jailbreak (AFC2 and Cydia; Substrate is omitted on iPod touch 2G"
+              echo "  to avoid its known launchctl hang), extracted in-process from the pinned Legacy-iOS-Kit bootstrap,"
               echo "  and libjbBz2.so is staged for decompressing BigBoss .bz2 package indexes"
             else
               echo "- application: org.un1box.android, signed with the debug keystore ($LT_SIGNER_SHA256)"

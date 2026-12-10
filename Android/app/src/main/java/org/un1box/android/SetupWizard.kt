@@ -63,7 +63,7 @@ internal class SetupState {
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun SetupWizard(state: SetupState, canCancel: Boolean, onPickFolder: () -> Unit, onPickSystem: () -> Unit,
-                         onPickRom: () -> Unit, onCreate: () -> Unit, onPrepare: () -> Unit,
+                         onPickRom: () -> Unit, onCreate: () -> Unit, onPrepare: () -> Unit, onSkipSetup: () -> Unit,
                          onFinish: (start: Boolean) -> Unit, onCancel: () -> Unit, onSaveLogs: () -> Unit = {},
                          savingLogs: Boolean = false, onImport: () -> Unit = {}) {
     BackHandler {
@@ -81,7 +81,7 @@ internal fun SetupWizard(state: SetupState, canCancel: Boolean, onPickFolder: ()
             }
             AnimatedContent(state.step, Modifier.weight(1f), label = "setup-step") { step ->
                 when (step) {
-                    SetupStep.WELCOME -> Welcome(onPrepare, onImport) { state.step = SetupStep.FILES }
+                    SetupStep.WELCOME -> Welcome(onPrepare, onImport, onSkipSetup) { state.step = SetupStep.FILES }
                     SetupStep.FILES -> Files(state, onPickFolder, onPickSystem, onPickRom, onCreate, onPrepare)
                     SetupStep.CREATING -> Creating(state.phase, state.progress)
                     SetupStep.DONE -> Done(state.created ?: "Your device", state.timings, onFinish, onSaveLogs, savingLogs)
@@ -92,7 +92,7 @@ internal fun SetupWizard(state: SetupState, canCancel: Boolean, onPickFolder: ()
 }
 
 @Composable
-private fun Welcome(onPrepare: () -> Unit, onImport: () -> Unit, onFiles: () -> Unit) {
+private fun Welcome(onPrepare: () -> Unit, onImport: () -> Unit, onSkipSetup: () -> Unit, onFiles: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(64.dp).ios6Lacquer(RoundedCornerShape(12.dp), Ios6.ButtonTop, Ios6.ButtonBottom, Ios6.ButtonEdge),
             contentAlignment = Alignment.Center) {
@@ -112,6 +112,9 @@ private fun Welcome(onPrepare: () -> Unit, onImport: () -> Unit, onFiles: () -> 
         Spacer(Modifier.height(40.dp))
         Button(onClick = onPrepare, modifier = Modifier.align(Alignment.CenterHorizontally).height(44.dp).testTag("setup_start"), contentPadding = PaddingValues(horizontal = 32.dp)) {
             Text("Get started", style = MaterialTheme.typography.titleMedium)
+        }
+        TextButton(onClick = onSkipSetup, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).testTag("setup_skip")) {
+            Text("Skip setup")
         }
         TextButton(onClick = onImport, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).testTag("setup_import")) {
             Text("Import a device from another phone or computer")

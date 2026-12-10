@@ -1,7 +1,10 @@
 #include "Internal.hpp"
+#include "BootMode.hpp"
 #include "Carrier.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <cstdio>
 #include <fcntl.h>
 #include <fstream>
 #ifdef __linux__
@@ -1742,6 +1745,16 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         const std::string board = d->lock.at("board").string();
         const auto route = lt::boot_route(board, d->lock);
         const bool n72 = route.family == lt::BootFamily::S5L8720, s5l8900 = route.family == lt::BootFamily::S5L8900;
+        // Boot-mode requests are made by the Android worker before Native.start(). Keep the
+        // request in the boot argv itself: QEMU's machine initializer must not depend on
+        // inheriting a process environment variable after native startup.
+        const char *requested_boot_mode = std::getenv("IT_BOOT_MODE");
+        const std::string boot_mode = requested_boot_mode ? requested_boot_mode : "normal";
+        lt::require(boot_mode == "normal" || boot_mode == "recovery" || boot_mode == "dfu",
+                    "IT_BOOT_MODE must be normal, recovery or dfu");
+        lt::require(boot_mode == "normal" || n72,
+                    "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap)",
+                    LT_UNSUPPORTED);
         // The iPhone 5 (Light Touch for Mac's BootRecipe.iPhone5): no die-id option, its Wi-Fi a USB
         // HSIC device given the identity's MAC, its modem's IMEI a -global, and multi-threaded TCG for its two cores.
         const bool a6 = board == "n42ap";
@@ -1753,6 +1766,22 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         for (const auto &output : route.outputs)
             lt::require(lt::fs::is_regular_file(d->base / output.second), "base missing " + output.second);
         const bool nor = lt::fs::is_regular_file(d->base / "nor.bin");
+        std::string nor_input = (d->base / "nor.bin").string();
+        std::string nor_writable = (d->state / "nor.bin").string();
+        if (n72 && boot_mode != "normal") {
+            // Match the proven N72 SecureROM DFU setup: preserve NOR's superblock,
+            // SysCfg and NVRAM, but blank the LLB/iBoot image area. Give QEMU a
+            // separate writable copy so this boot-mode run cannot mutate normal state.
+            std::string blanked_nor = lt::read_file(d->base / "nor.bin");
+            lt::require(lt::prepare_n72_secure_rom_nor(blanked_nor),
+                        "N72 NOR image is too small for the SecureROM boot-mode layout");
+            const auto boot_nor = d->state / "boot-mode-nor.bin";
+            const auto boot_nor_rw = d->state / "boot-mode-nor-rw.bin";
+            lt::atomic_write(boot_nor, blanked_nor);
+            lt::atomic_write(boot_nor_rw, blanked_nor);
+            nor_input = boot_nor.string();
+            nor_writable = boot_nor_rw.string();
+        }
         auto escape = [](const std::string &s) {
             std::string o;
             for (char b : s) {
@@ -1770,10 +1799,19 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         auto option = [&](const std::string &k, const std::string &v) { machine += "," + k + "=" + escape(v); };
         if (n72) {
             option("boot-args", "amfi_allow_any_signature=1 cs_enforcement_disable=1");
-            option("direct-iboot", route.strategy == "iboot" ? (d->base / "iBoot.bin").string() : "");
+            // A boot-mode request must enter the emulated SecureROM, never the direct-iBoot
+            // shortcut. DFU appears from BootROM; Recovery additionally needs a real iBSS
+            // upload over the DFU transport (the Android uploader is a separate follow-up).
+            option("direct-iboot", boot_mode == "normal" && route.strategy == "iboot"
+                                      ? (d->base / "iBoot.bin").string() : "");
             option("direct-llb", "");
             option("bootrom", c->bootrom_path);
-            option("nor", (d->base / "nor.bin").string());
+            if (boot_mode != "normal") {
+                option("usb-attached", "on");
+                std::fprintf(stderr, "[IT_BOOT] requested=%s direct-iBoot=off; SecureROM path selected\\n",
+                             boot_mode.c_str());
+            }
+            option("nor", nor_input);
             if (!image_store)
                 option("nandrw", (d->state / "nand").string());
             option("gid-blobs", (d->base / "gid-blobs.bin").string());
@@ -1812,7 +1850,7 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         option("nand", image_store ? lt::live_image_store(d->base / "nand", d->state).string() : (d->base / "nand").string());
         // The S5L8900's NOR is a pflash drive (below); the others' a machine property.
         if (nor && !s5l8900)
-            option("nor-rw", (d->state / "nor.bin").string());
+            option("nor-rw", nor_writable);
         std::string package =
             c->guest_package_path && *c->guest_package_path ? c->guest_package_path : lt::prepared_guest_package(d);
         if (!package.empty())

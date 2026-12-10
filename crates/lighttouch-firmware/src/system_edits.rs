@@ -448,7 +448,7 @@ pub fn build_k48(
     })?;
     if o.jailbreak {
         let bootstrap = o.cydia.as_deref().ok_or_else(|| crate::internal!("jailbreak: no Cydia bootstrap"))?;
-        let jb = cydia::install_jailbreak(&mut ed, bootstrap, false)?;
+        let jb = cydia::install_jailbreak(&mut ed, bootstrap, false, true)?;
         log(&jb.afc2);
         log(&jb.cydia);
         root_owned.extend(jb.root);

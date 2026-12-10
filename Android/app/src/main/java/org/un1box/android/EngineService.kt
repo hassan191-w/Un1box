@@ -57,6 +57,7 @@ class EngineService : Service() {
     private val profileCapture by lazy { ProfileCapture(applicationContext, ::observations) }
     private val performanceSampler by lazy { WorkerPerformanceSampler(applicationContext) }
     private val usb by lazy { UsbBridge(applicationContext) }
+    private val recovery by lazy { RecoveryBridge(applicationContext) }
     // The daemon's parent-death signal follows the thread that forked it, so fork from one that never exits.
     private val usbThread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "usb-bridge") }
     @Volatile private var usbError = ""
@@ -198,31 +199,65 @@ class EngineService : Service() {
         }.toTypedArray()
         override fun select(recordId: String): String = Native.select(File(filesDir, "library").absolutePath, recordId)
         override fun start(recordId: String): Bundle = startRecord(recordId, coldRecovery = false)
+        override fun startBootMode(recordId: String, mode: String): Bundle {
+            require(mode == "recovery" || mode == "dfu") { "Boot mode must be recovery or dfu" }
+            return startRecord(recordId, coldRecovery = false, bootMode = mode)
+        }
         override fun recoverStart(recordId: String): Bundle = startRecord(recordId, coldRecovery = true)
         /** A Java failure here used to kill the worker with nothing written; now it says what it was. */
-        private fun startRecord(recordId: String, coldRecovery: Boolean): Bundle = try {
-            startRecordOrThrow(recordId, coldRecovery)
+        private fun startRecord(recordId: String, coldRecovery: Boolean, bootMode: String = "normal"): Bundle = try {
+            startRecordOrThrow(recordId, coldRecovery, bootMode)
         } catch (failure: Throwable) {
             val message = ("The emulator couldn't start: " + (failure.message ?: failure.javaClass.simpleName)).take(4096)
             error = message
             persistStopError(message)
             Bundle().apply { putString("state", "failed"); putString("error", message) }
         }
-        private fun startRecordOrThrow(recordId: String, coldRecovery: Boolean): Bundle {
+        private fun startRecordOrThrow(recordId: String, coldRecovery: Boolean, bootMode: String): Bundle {
             if (stopping.get()) return Bundle().apply {
                 putString("state", "stopping"); putString("error", "This worker is disposing; recovery and Start require a fresh worker.")
+            }
+            val libraryRoot = File(filesDir, "library").absolutePath
+            val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
+            if (bootMode == "recovery" &&
+                (row?.getOrNull(2) != "n72ap" || row?.getOrNull(3) != "7E18")) {
+                return Bundle().apply {
+                    putString("state", "failed")
+                    putString("error", "Automatic Recovery currently requires the iPod touch 2G with the exact iOS 3.1.3 (7E18) firmware.")
+                }
+            }
+            if (bootMode != "normal" && row?.getOrNull(2) != "n72ap") {
+                return Bundle().apply { putString("state", "failed"); putString("error", "Recovery and DFU boot modes are currently supported only for iPod touch 2G (n72ap).") }
+            }
+            // Validate the retained, signed iBSS before consuming the one-shot guest worker.
+            if (bootMode == "recovery") {
+                try {
+                    N72RecoveryFirmware.requireAvailable(this@EngineService)
+                } catch (failure: Throwable) {
+                    return Bundle().apply {
+                        putString("state", "failed")
+                        putString("error", "Recovery was not started: ${failure.message ?: "verified N72 iBSS is unavailable"}. Your normal iOS installation has not been changed.")
+                    }
+                }
             }
             if (!started.tryConsume()) return status().apply {
                 putString("error", "Start and recovery require a fresh unused guest worker. Stop this worker first.")
             }
-            val libraryRoot = File(filesDir, "library").absolutePath
             sessionRecord = recordId
-            val row = Native.records(libraryRoot).firstOrNull { it[0] == recordId }
             deviceName = row?.getOrNull(1) ?: ""
             foreground()
             // Before the engine starts: its USB controller dials the bridge when the guest brings the port up.
             usbError = usbThread.submit<String?> { usb.start(recordId, appPairs = row?.getOrNull(2) == "n42ap",
                 pairingSeed = File(libraryRoot, "records/$recordId/base/pairing").takeIf { it.isDirectory }) }.get() ?: ""
+            if (bootMode != "normal") {
+                if (usbError.isNotEmpty())
+                    throw IllegalStateException("DFU/Recovery requires the guest USB bridge: $usbError")
+                val qemuSocket = usb.qemuSocket
+                    ?: throw IllegalStateException("The QEMU USB handoff socket was not created.")
+                val recoveryError = usbThread.submit<String?> { recovery.start(qemuSocket) }.get()
+                if (!recoveryError.isNullOrEmpty())
+                    throw IllegalStateException(recoveryError)
+            }
             val reduceAppSwitchPauses = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
                 .getBoolean("reduceAppSwitchPauses", true)
             val flushCodeCacheOnApp = if (reduceAppSwitchPauses) "off" else "on"
@@ -254,24 +289,41 @@ class EngineService : Service() {
             cameraWanted = false
             cameraError = ""
             android.system.Os.setenv("IT_CAMERA", if (cameraWanted) "1" else "0", true)
-            error = if (coldRecovery) Native.recoverStart(libraryRoot, recordId, headphones) else Native.start(libraryRoot, recordId, headphones)
+            error = if (bootMode == "recovery") {
+                Native.startRecovery(libraryRoot, recordId, headphones)
+            } else if (bootMode == "normal" && coldRecovery) {
+                Native.recoverStart(libraryRoot, recordId, headphones)
+            } else {
+                // Pass the selected mode as a JNI argument. The native start path sets
+                // IT_BOOT_MODE before Storage builds QEMU argv and before QEMU initializes.
+                Native.start(libraryRoot, recordId, headphones, bootMode)
+            }
+            if (error.isEmpty() && bootMode == "recovery") {
+                error = try {
+                    val rpc = recovery.rpcSocket
+                        ?: throw IllegalStateException("The private Recovery RPC socket was not retained.")
+                    RecoveryIbsSUpload.enterRecovery(this@EngineService, rpc)
+                    ""
+                } catch (failure: Throwable) {
+                    "DFU-to-Recovery transition failed: ${failure.message ?: failure.javaClass.simpleName}"
+                }
+            }
             if (error.isEmpty()) {
                 File(filesDir, "worker-stop-error.txt").delete()
                 startCamera()
                 if (!userPaused && !stopping.get()) startAudioOutput()
             }
-            AppLog.i("Engine ${if (coldRecovery) "recovery" else "start"} of ${recordId.take(8)}: " + error.ifEmpty { "started" } +
+            AppLog.i("Engine ${if (bootMode != "normal") bootMode else if (coldRecovery) "recovery" else "start"} of ${recordId.take(8)}: " + error.ifEmpty { "started" } +
                 " (graphics ${Native.status().getOrNull(5) ?: "?"}, USB ${usbError.ifEmpty { "ok" }}, app pauses $flushCodeCacheOnApp, headphones $headphones)")
             val response = status()
-            if (error.isNotEmpty()) Handler(mainLooper).postDelayed({
+            if (error.isNotEmpty()) {
+                // A failed DFU/Recovery handoff is not a reason to kill the worker process.
+                // Keep the binder/service alive so the UI can issue Stop and start a fresh
+                // normal guest worker. The QEMU guest may be sitting in SecureROM/DFU here.
                 persistStopError(error)
-                persistObservations("start-failed")
-                alive.set(false)
-                foregrounded = false
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                Process.killProcess(Process.myPid())
-            }, 1000)
+                persistObservations("boot-mode-transition-failed")
+                AppLog.w("Boot-mode transition failed; worker kept alive for explicit Stop/Start: $error")
+            }
             return response
         }
         override fun profile(recording: Boolean): Bundle =
@@ -948,7 +1000,7 @@ class EngineService : Service() {
         return Notification.Builder(this, "guest").setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(deviceName.ifEmpty { "Un1box" }).setContentText(text).setContentIntent(launch).setOngoing(true).build()
     }
-    override fun onDestroy() { detailedTimingThread.shutdownNow(); usb.stop(); performanceSampler.close(); alive.set(false); Native.cancelInput(); stopAudioOutput(); stopCamera(); super.onDestroy() }
+    override fun onDestroy() { detailedTimingThread.shutdownNow(); recovery.stop(); usb.stop(); performanceSampler.close(); alive.set(false); Native.cancelInput(); stopAudioOutput(); stopCamera(); super.onDestroy() }
 
 }
 

@@ -62,13 +62,13 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
     val density = LocalDensity.current
     val connectorX = remember(recordId) { Animatable(0f) }
     val connectorY = remember(recordId) { Animatable(0f) }
-    val targetY = with(density) { -78.dp.toPx() }
+    val targetY = with(density) { -42.dp.toPx() }
     val canControl = host.status == "running" || host.status == "paused"
     val supportedBoard = device.board == "n18ap" || device.board == "n81ap"
 
     // Re-apply the saved virtual accessory state only after a guest session is active.
     LaunchedEffect(recordId, canControl) {
-        if (!canControl) {
+        if (!supportedBoard || !canControl) {
             connected = false
             return@LaunchedEffect
         }
@@ -144,9 +144,7 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                         .clip(RoundedCornerShape(22.dp))
                         .background(Brush.verticalGradient(listOf(Color(0xFF303946), Color(0xFF11161E))))
                 ) {
-                    val canvasWidth = constraints.maxWidth.toFloat()
-                    val canvasHeight = constraints.maxHeight.toFloat()
-                    Canvas(Modifier.fillMaxSize()) {
+                                        Canvas(Modifier.fillMaxSize()) {
                         val start = Offset(size.width * 0.17f, size.height * 0.80f)
                         val end = Offset(size.width * 0.50f + connectorX.value, size.height * 0.91f + connectorY.value)
                         val cable = Path().apply {
@@ -202,10 +200,10 @@ internal fun VirtualChargerDialog(host: GuestHost, onDismiss: () -> Unit) {
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
                             .offset { IntOffset(connectorX.value.roundToInt(), connectorY.value.roundToInt()) }
                             .width(42.dp).height(24.dp)
-                            .pointerInput(recordId, connected, busy, canControl) {
+                            .pointerInput(recordId, connected, busy, canControl, level) {
                                 detectDragGestures(
                                     onDragEnd = {
-                                        val threshold = with(density) { 48.dp.toPx() }
+                                        val threshold = with(density) { 24.dp.toPx() }
                                         if (connectorY.value < -threshold && abs(connectorX.value) < threshold) connect()
                                         else scope.launch {
                                             connectorX.animateTo(0f, tween(180))

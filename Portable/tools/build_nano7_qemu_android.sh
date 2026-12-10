@@ -65,16 +65,30 @@ PY
 
 # Android's Bionic libc does not expose POSIX shm_open/shm_unlink like the
 # desktop POSIX hosts supported by this QEMU backend. Nano7 does not use the
-# optional memory-backend-shm device, so omit only that backend at Meson time.
-python3 - "$SRC/vendor/qemu-9.1.2/backends/meson.build" <<'PY'
+# optional memory-backend-shm device. Patch upstream build.sh so this change
+# runs immediately after QEMU has been downloaded and extracted.
+python3 - "$BUILD_SH" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+marker = "# --- no-root build dependencies"
+block = """# Android: omit optional POSIX shm backend (Bionic has no shm_open/shm_unlink).
+python3 - "$QEMU_DIR/backends/meson.build" <<'ANDROID_SHM_PATCH'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 s = p.read_text()
 old = "  system_ss.add([files('hostmem-shm.c'), rt])"
-if s.count(old) != 1:
+if old in s:
+    s = s.replace(old, "  # hostmem-shm omitted for Android: Bionic lacks shm_open/shm_unlink.")
+elif "hostmem-shm omitted for Android" not in s:
     raise SystemExit("Unexpected QEMU hostmem-shm registration; refusing an unreviewed patch")
-s = s.replace(old, "  # hostmem-shm omitted for Android: Bionic lacks shm_open/shm_unlink.")
 p.write_text(s)
+ANDROID_SHM_PATCH
+
+"""
+if s.count(marker) != 1:
+    raise SystemExit("Unexpected NanoEmu build.sh layout; refusing an unreviewed patch")
+p.write_text(s.replace(marker, block + marker, 1))
 PY
 
 # The upstream script normally downloads Ubuntu .debs. A marker prevents that

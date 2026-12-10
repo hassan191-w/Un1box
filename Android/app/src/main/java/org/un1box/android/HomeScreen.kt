@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit) {
     var confirmStop by remember { mutableStateOf(false) }
+    var chargerOpen by remember { mutableStateOf(false) }
     var dockHeight by remember { mutableStateOf(0) }
     Ios6WallpaperPage(Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -79,7 +80,7 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
             val docked = host.active && !host.settings.dockHidden
             AnimatedVisibility(docked, modifier = Modifier.zIndex(1f), enter = expandVertically() + slideInHorizontally { it } + fadeIn(),
                 exit = shrinkVertically() + fadeOut()) {
-                SessionDock(host, onHeight = { dockHeight = it }, onHide = { host.settings.dockHidden = true }) { confirmStop = true }
+                SessionDock(host, onHeight = { dockHeight = it }, onHide = { host.settings.dockHidden = true }, onCharger = { chargerOpen = true }) { confirmStop = true }
             }
             LtNavBar(Screen.HOME, host::navigate, Modifier.padding(top = if (docked) 0.dp else 14.dp))
         }
@@ -96,6 +97,7 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
         Text(host.status, Modifier.align(Alignment.TopStart).size(1.dp).testTag("session_status"), color = Color.Transparent, fontSize = 1.sp)
     }
     if (confirmStop) StopDialog(host) { confirmStop = false }
+    if (chargerOpen) VirtualChargerDialog(host) { chargerOpen = false }
 }
 
 /** The iOS 6 navigation bar: the selected device on the left, its session state on the right. */
@@ -237,7 +239,7 @@ private fun Busy(label: String) {
 
 /** Pause, screenshot, full screen, inspect, stop: one blue toolbar over the bottom bar. */
 @Composable
-private fun SessionDock(host: GuestHost, onHeight: (Int) -> Unit, onHide: () -> Unit, onStop: () -> Unit) {
+private fun SessionDock(host: GuestHost, onHeight: (Int) -> Unit, onHide: () -> Unit, onCharger: () -> Unit, onStop: () -> Unit) {
     // Dragged right it follows the finger; let go past a sixth of its width, or flick it, (or tap its arrow) and it
     // slides the rest of the way off before it's hidden, so it never jumps back first. Short of that it springs back.
     val slide = remember { Animatable(0f) }
@@ -280,6 +282,10 @@ private fun SessionDock(host: GuestHost, onHeight: (Int) -> Unit, onHide: () -> 
                 val canControl = host.status in listOf("running", "paused")
                 DockButton(if (host.paused) LtIcons.Play else LtIcons.Pause, if (host.paused) "Resume" else "Pause",
                     { host.setPaused(!host.paused) }, Modifier.weight(1f), enabled = canControl, tag = "pause_guest", primary = true)
+                if (host.selected?.board in setOf("n18ap", "n81ap")) {
+                    DockButton(LtIcons.Battery, "Charger", onCharger, Modifier.weight(1f),
+                        enabled = canControl, tag = "virtual_charger")
+                }
                 DockButton(LtIcons.Fullscreen, "Full screen", { host.navigate(Screen.FULLSCREEN) }, Modifier.weight(1f), tag = "fullscreen_button")
                 if (host.settings.screenshotButton) DockButton(LtIcons.Camera, "Screenshot", host::screenshot, Modifier.weight(1f), enabled = canControl, tag = "screenshot_button")
                 if (host.settings.hitchButton) DockButton(LtIcons.Timeline, "Inspect", host::openHitch, Modifier.weight(1f), enabled = canControl, tag = "hitch_button")

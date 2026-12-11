@@ -561,6 +561,14 @@ jobs:
           df -h / /mnt 2>/dev/null | tail -3
       - name: Install host tools, NDK 28.2, CMake 3.22.1 and Rust
         run: |
+          # The hosted Ubuntu image may contain Microsoft's optional package feed.
+          # A transient 403 from that feed must not block packages from Ubuntu.
+          while IFS= read -r -d '' source_file; do
+            if grep -q 'packages.microsoft.com' "$source_file"; then
+              echo "Disabling unreachable optional APT source: $source_file"
+              sudo mv "$source_file" "$source_file.disabled"
+            fi
+          done < <(sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \\( -name '*.list' -o -name '*.sources' \\) -print0)
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build pkg-config python3-venv perl autoconf automake libtool
           python3 -m venv meson

@@ -11,6 +11,7 @@ on:
       - "crates/lighttouch-firmware/src/k48_recipe.rs"
       - "crates/lighttouch-firmware/src/kboot.rs"
       - "crates/lighttouch-firmware/src/kboot_tests.rs"
+      - "crates/lighttouch-firmware/src/bin/firmwarekit.rs"
       - "Portable/firmware/firmware-catalog.json"
   workflow_dispatch:
     inputs:
@@ -197,6 +198,47 @@ jobs:
           if missing or non_executable:
               sys.exit("Recovery userspace boot-file check failed")
           PY
+      - name: Build a real N81 Recovery KBoot bundle from the decrypted IPSW ramdisk
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./target/release/firmwarekit kboot \
+            --decrypted .work/decrypted \
+            --seed n81ap-10B500-recovery-ci \
+            --storage 16g \
+            --model MC540 \
+            --ramdisk .work/RestoreRamDisk.raw.hfs \
+            --out .work/n81-recovery-kboot.bin
+          python3 - <<'PY'
+          import hashlib, json, pathlib, struct, sys
+          image = pathlib.Path(".work/n81-recovery-kboot.bin").read_bytes()
+          if len(image) < 24 or image[-24:-16] != b"K48KBOOT":
+              sys.exit("Recovery KBoot output has no valid K48KBOOT trailer")
+          load, entry, bootargs, image_len = struct.unpack("<IIII", image[-16:])
+          if image_len > len(image) - 24 or bootargs < load or bootargs - load + 0x38 >= image_len:
+              sys.exit("Recovery KBoot trailer contains invalid image/boot-args bounds")
+          args = image[bootargs - load + 0x38: image_len]
+          args = args.split(b"\\0", 1)[0].decode("ascii", "replace")
+          if not args.endswith("rd=md0"):
+              sys.exit(f"Recovery KBoot is missing the md0 ramdisk boot argument: {args!r}")
+          report = {
+              "target": "n81ap-10B500",
+              "artifact": "N81 Recovery KBoot bundle (deleted after validation)",
+              "bytes": len(image),
+              "sha256": hashlib.sha256(image).hexdigest(),
+              "load_pa": f"0x{load:08x}",
+              "entry_pa": f"0x{entry:08x}",
+              "bootargs_pa": f"0x{bootargs:08x}",
+              "image_bytes": image_len,
+              "boot_args": args,
+              "result": "bundle-built-and-trailer-validated",
+              "runtime_boot_confirmed": False
+          }
+          pathlib.Path(".work/report/recovery-kboot-build.json").write_text(json.dumps(report, indent=2) + "\\n")
+          print(json.dumps(report, indent=2))
+          PY
+          rm -f .work/n81-recovery-kboot.bin
+
       - name: Upload non-firmware validation report
         uses: actions/upload-artifact@v4
         with:
@@ -205,6 +247,7 @@ jobs:
             .work/report/recovery-ramdisk.json
             .work/report/recovery-files.jsonl
             .work/report/recovery-userspace-check.json
+            .work/report/recovery-kboot-build.json
           if-no-files-found: error
           retention-days: 14
 

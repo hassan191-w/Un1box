@@ -563,7 +563,7 @@ jobs:
         run: |
           # The hosted Ubuntu image may contain Microsoft's optional package feed.
           # A transient 403 from that feed must not block packages from Ubuntu.
-          python3 - <<'PYAPT'
+          sudo python3 - <<'PYAPT'
           from pathlib import Path
           import re
           sources = Path("/etc/apt/sources.list.d")

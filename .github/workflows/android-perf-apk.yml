@@ -563,12 +563,22 @@ jobs:
         run: |
           # The hosted Ubuntu image may contain Microsoft's optional package feed.
           # A transient 403 from that feed must not block packages from Ubuntu.
-          while IFS= read -r -d '' source_file; do
-            if grep -q 'packages.microsoft.com' "$source_file"; then
-              echo "Disabling unreachable optional APT source: $source_file"
-              sudo mv "$source_file" "$source_file.disabled"
-            fi
-          done < <(sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \\( -name '*.list' -o -name '*.sources' \\) -print0)
+          python3 - <<'PYAPT'
+          from pathlib import Path
+          import re
+          sources = Path("/etc/apt/sources.list.d")
+          if sources.exists():
+              for source in sources.iterdir():
+                  if source.is_file() and source.suffix in {".list", ".sources"}:
+                      try:
+                          body = source.read_text(errors="replace")
+                      except OSError:
+                          continue
+                      if "packages.microsoft.com" in body:
+                          disabled = source.with_name(source.name + ".disabled")
+                          print(f"Disabling unreachable optional APT source: {source}")
+                          source.rename(disabled)
+          PYAPT
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build pkg-config python3-venv perl autoconf automake libtool
           python3 -m venv meson

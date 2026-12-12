@@ -9,6 +9,7 @@ Status: engineering boundary and acceptance contract; not a claim that Recovery 
 - `Portable/src/Storage.cpp` classifies A4 as `BootFamily::A4`, marks only non-A4 families as requiring a BootROM, and emits `kboot=<base>/kboot.bin` for the KBoot strategy.
 - `crates/lighttouch-firmware/src/kboot.rs` can construct a KBoot image with a raw HFS ramdisk as `md0` (the `rd=md0` boot argument and DeviceTree RAMDisk entry).
 - The N81 Recovery ramdisk can be decrypted and its expected userspace files inventoried by `.github/workflows/kboot-recovery-ramdisk.yml`.
+- The N81 10B500 catalog entry contains `LLB`, `iBSS`, `iBEC`, and `iBoot`, but no SecureROM/BootROM component. The IPSW catalog therefore cannot supply the `bootrom=` input; a separate verified N81 SecureROM source is still needed for a ROM-start DFU test.
 - The Android engine ABI currently exposes normal runtime start/stop, guest requests, USB cable input and runtime diagnostics. It does not expose a typed guest boot-mode request or a backend-confirmed boot-mode readback.
 - The qemu-ios public UI ABI in `qemu-ios-ui.h` exposes board/frame/input/snapshot and device telemetry APIs, but no Recovery/DFU transition or mode-readback API. The A4 machine's QOM boot properties are not yet exposed as a typed Android runtime operation.
 - The existing N72/S5L8720 real-ROM DFU work is a separate boot architecture. It is not evidence that the A4/N81 machine has a SecureROM DFU implementation.

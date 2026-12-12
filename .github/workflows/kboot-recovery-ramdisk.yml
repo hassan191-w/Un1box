@@ -193,7 +193,7 @@ jobs:
               "catalog_entries": len(rows),
               "result": "passed" if not missing and not non_executable else "failed",
           }
-          pathlib.Path(".work/report/recovery-userspace-check.json").write_text(json.dumps(result, indent=2) + "\\n")
+          pathlib.Path(".work/report/recovery-userspace-check.json").write_text(json.dumps(result, indent=2) + "\n")
           print(json.dumps(result, indent=2))
           if missing or non_executable:
               sys.exit("Recovery userspace boot-file check failed")
@@ -218,7 +218,7 @@ jobs:
           if image_len > len(image) - 24 or bootargs < load or bootargs - load + 0x38 >= image_len:
               sys.exit("Recovery KBoot trailer contains invalid image/boot-args bounds")
           args = image[bootargs - load + 0x38: image_len]
-          args = args.split(b"\\0", 1)[0].decode("ascii", "replace")
+          args = args.split(b"\0", 1)[0].decode("ascii", "replace")
           if not args.endswith("rd=md0"):
               sys.exit(f"Recovery KBoot is missing the md0 ramdisk boot argument: {args!r}")
           report = {

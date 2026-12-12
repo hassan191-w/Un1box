@@ -23,7 +23,7 @@
 //!   firmwarekit seed-data --system IMG [--var-root P] [--language TAG] [--keyboards A,B] [--skip-setup]
 //!                         [--region LL] [--now SECS] [--jailbreak DIR]   the data-volume seeds on an image
 //!   firmwarekit fit-survey --system IMG --guest-tools DIR --recipe k48|n72 [--kernel FILE] [--commit]
-//!   firmwarekit kboot --decrypted DIR --identity JSON --out FILE [--ramdisk FILE] [--boot-args S] [--sandbox-patch]
+//!   firmwarekit kboot --decrypted DIR (--identity JSON | --seed SEED [--storage SIZE] [--model MODEL]) --out FILE [--ramdisk FILE] [--boot-args S]
 //!   firmwarekit k48-iboot --catalog FILE --id ID --ipsw FILE --decrypted DIR --out DIR [--seed S] [--boot-args S]
 use lighttouch_firmware::entry::Entry;
 use lighttouch_firmware::hfs::{Editor, Volume};

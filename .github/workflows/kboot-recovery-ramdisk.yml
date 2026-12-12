@@ -198,19 +198,23 @@ jobs:
           if missing or non_executable:
               sys.exit("Recovery userspace boot-file check failed")
           PY
-      - name: Build a real N81 Recovery KBoot bundle from the decrypted IPSW ramdisk
+      - name: Build an N81 Recovery KBoot bundle from the decrypted IPSW ramdisk
+        if: startsWith(matrix.target, 'n81ap-')
         shell: bash
+        env:
+          TARGET_ID: ${{ steps.firmware.outputs.id }}
         run: |
           set -euo pipefail
           ./target/release/firmwarekit kboot \
             --decrypted .work/decrypted \
-            --seed n81ap-10B500-recovery-ci \
+            --seed "${TARGET_ID}-recovery-ci" \
             --storage 16g \
             --model MC540 \
             --ramdisk .work/RestoreRamDisk.raw.hfs \
             --out .work/n81-recovery-kboot.bin
           python3 - <<'PY'
-          import hashlib, json, pathlib, struct, sys
+          import hashlib, json, os, pathlib, struct, sys
+          target = os.environ["TARGET_ID"]
           image = pathlib.Path(".work/n81-recovery-kboot.bin").read_bytes()
           if len(image) < 24 or image[-24:-16] != b"K48KBOOT":
               sys.exit("Recovery KBoot output has no valid K48KBOOT trailer")
@@ -222,7 +226,7 @@ jobs:
           if not args.endswith("rd=md0"):
               sys.exit(f"Recovery KBoot is missing the md0 ramdisk boot argument: {args!r}")
           report = {
-              "target": "n81ap-10B500",
+              "target": target,
               "artifact": "N81 Recovery KBoot bundle (deleted after validation)",
               "bytes": len(image),
               "sha256": hashlib.sha256(image).hexdigest(),
@@ -238,7 +242,6 @@ jobs:
           print(json.dumps(report, indent=2))
           PY
           rm -f .work/n81-recovery-kboot.bin
-
       - name: Upload non-firmware validation report
         uses: actions/upload-artifact@v4
         with:

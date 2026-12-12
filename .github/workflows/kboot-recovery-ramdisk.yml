@@ -234,7 +234,7 @@ jobs:
               "result": "bundle-built-and-trailer-validated",
               "runtime_boot_confirmed": False
           }
-          pathlib.Path(".work/report/recovery-kboot-build.json").write_text(json.dumps(report, indent=2) + "\\n")
+          pathlib.Path(".work/report/recovery-kboot-build.json").write_text(json.dumps(report, indent=2) + "\n")
           print(json.dumps(report, indent=2))
           PY
           rm -f .work/n81-recovery-kboot.bin

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/inprocess-irecovery-upload
+      - feat/ipod-touch-battery-usb-simulation
     paths:
       - ".github/workflows/kboot-recovery-ramdisk.yml"
       - "crates/lighttouch-firmware/src/recovery_assets.rs"
@@ -40,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.target)) || fromJSON('["n18ap-9B206","n81ap-10B329","n81ap-10B500"]') }}
+        target: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', inputs.target)) || (github.event_name == 'push' && fromJSON('["n81ap-10B500"]')) || fromJSON('["n18ap-9B206","n81ap-10B329","n81ap-10B500"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

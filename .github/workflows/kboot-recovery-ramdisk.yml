@@ -10,6 +10,7 @@ on:
       - "crates/lighttouch-firmware/src/recovery_assets.rs"
       - "crates/lighttouch-firmware/src/k48_recipe.rs"
       - "crates/lighttouch-firmware/src/kboot.rs"
+      - "crates/lighttouch-firmware/src/kboot_tests.rs"
       - "Portable/firmware/firmware-catalog.json"
   workflow_dispatch:
     inputs:
@@ -111,6 +112,9 @@ jobs:
 
       - name: Build firmwarekit CLI
         run: cargo build --locked --release -p lighttouch-firmware --bin firmwarekit
+
+      - name: Test N81 KBoot Recovery ramdisk image layout
+        run: cargo test --locked -p lighttouch-firmware kboot_tests::n81_board
 
       - name: Decrypt RestoreRamDisk and validate HFS structure
         shell: bash

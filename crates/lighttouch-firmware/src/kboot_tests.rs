@@ -151,6 +151,24 @@ fn n81_board() {
     assert_eq!(word(&dt, "arm-io/flash-controller0/disk", "boot-from-nor"), Some(1));
     assert_eq!(dt.value("arm-io/uart1/bluetooth", "local-mac-address").unwrap(), [2, 0, 0, 0, 0, 2]);
     assert_eq!(dt.value("", "model-number").unwrap()[..5], *b"MC540");
+
+    // N81's 4.x KBoot image can carry a decrypted Recovery ramdisk as md0.
+    // This validates image construction only; it does not claim QEMU has booted Recovery.
+    let recovery_ramdisk = b"H+".repeat(0x900);
+    let recovery = build_default(&kernel(0x8000_0000), &tree, Some(&recovery_ramdisk));
+    let recovery_dt = built_dt(&recovery);
+    assert_eq!(
+        words(&recovery_dt, "chosen/memory-map", "RAMDisk"),
+        [0x4000_5000, recovery_ramdisk.len() as u32]
+    );
+    assert_eq!(
+        recovery_dt.value("chosen", "root-matching").unwrap()[..4],
+        [0; 4]
+    );
+    let args_offset = (recovery.boot_args_pa - recovery.load_pa) as usize;
+    let args = &recovery.image[args_offset + 0x38..];
+    let args = args.iter().copied().take_while(|&byte| byte != 0).collect::<Vec<_>>();
+    assert!(args.ends_with(b" rd=md0"));
 }
 
 /// The IPSW's device-clocks entries for BASE1, SPI2-CLK, DP and ETHERNET (candidate parent lists, flags).

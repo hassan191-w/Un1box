@@ -126,8 +126,22 @@ jobs:
             --out .work/decrypted \
             --no-rootfs \
             > .work/report/decrypted-components.txt
-          ramdisk="$(find .work/decrypted -maxdepth 1 -type f -name '*RestoreRamDisk-ramdisk.dmg' -print -quit)"
-          test -n "$ramdisk"
+          cat .work/report/decrypted-components.txt
+          restore_component="$(python3 - <<'PY'
+          import json, os
+          target = os.environ["TARGET_ID"]
+          catalog = json.load(open("Portable/firmware/firmware-catalog.json"))
+          entry = next(item for item in catalog if item.get("id") == target)
+          print(entry["keys"]["RestoreRamDisk"]["file"])
+          PY
+          )"
+          ramdisk=".work/decrypted/${restore_component%.dmg}-ramdisk.dmg"
+          if [ ! -s "$ramdisk" ]; then
+            echo "Expected RestoreRamDisk output not found: $ramdisk" >&2
+            echo "Actual decrypted files:" >&2
+            find .work/decrypted -maxdepth 2 -type f -printf '%P (%s bytes)\n' >&2
+            exit 1
+          fi
           cp "$ramdisk" .work/RestoreRamDisk.raw.hfs
           printf '{"target":"%s","ramdisk":"%s","bytes":%s,"result":"decrypted"}\n' \
             "$TARGET_ID" "$(basename "$ramdisk")" "$(stat -c '%s' .work/RestoreRamDisk.raw.hfs)" \

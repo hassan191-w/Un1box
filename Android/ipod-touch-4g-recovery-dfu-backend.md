@@ -42,6 +42,10 @@ Status: engineering boundary and acceptance contract; not a claim that Recovery 
 - Tests cover normal, Recovery, DFU, failed transition, stale observation, reset and cable detach.
 - Android capability flags remain false until the relevant end-to-end gate passes.
 
+## Recovery bundle CI extension
+
+The Recovery workflow now invokes `firmwarekit kboot` with the decrypted N81 kernel/DeviceTree and the actual decrypted RestoreRamDisk, using a deterministic synthetic N81 identity. It validates the `K48KBOOT` trailer, physical-address bounds, and `rd=md0` boot argument, then deletes the generated firmware bundle and uploads only a metadata/hash report. This is an image-construction check, not a QEMU runtime boot test.
+
 ## Current verified result
 
 The N81 KBoot ramdisk-image layout test and the Recovery ramdisk/userspace inspection workflow passed in GitHub Actions run 49016323482. This proves the tested image layout and that the decrypted ramdisk contains the required files. It does not prove a Recovery boot, a DFU boot, a USB Recovery protocol, or a firmware restore.

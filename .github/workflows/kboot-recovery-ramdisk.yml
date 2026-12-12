@@ -119,12 +119,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .work/decrypted .work/report
-          ./target/release/firmwarekit recovery-ramdisk \
+          ./target/release/firmwarekit decrypt \
             --catalog Portable/firmware/firmware-catalog.json \
             --id "$TARGET_ID" \
             --ipsw .work/firmware.ipsw \
-            --decrypted-dir .work/decrypted \
-            --out .work/RestoreRamDisk.raw.hfs \
+            --out .work/decrypted \
+            --no-rootfs \
+            > .work/report/decrypted-components.txt
+          ramdisk="$(find .work/decrypted -maxdepth 1 -type f -name '*RestoreRamDisk-ramdisk.dmg' -print -quit)"
+          test -n "$ramdisk"
+          cp "$ramdisk" .work/RestoreRamDisk.raw.hfs
+          printf '{"target":"%s","ramdisk":"%s","bytes":%s,"result":"decrypted"}\n' \
+            "$TARGET_ID" "$(basename "$ramdisk")" "$(stat -c '%s' .work/RestoreRamDisk.raw.hfs)" \
             > .work/report/recovery-ramdisk.json
           echo "Structural report:"
           cat .work/report/recovery-ramdisk.json

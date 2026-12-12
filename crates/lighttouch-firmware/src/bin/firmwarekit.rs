@@ -539,7 +539,15 @@ fn seed_data(args: &[String]) -> Result<(), String> {
 fn kboot(args: &[String]) -> Result<(), String> {
     use lighttouch_firmware::{identity::UnitIdentity, kboot};
     let dec = PathBuf::from(required(args, "--decrypted")?);
-    let identity = UnitIdentity::load(&PathBuf::from(required(args, "--identity")?)).map_err(|e| e.to_string())?;
+    // A deterministic seed is convenient for CI Recovery-image construction. Supplying --identity
+    // remains supported for callers that need to reuse an already-created unit identity.
+    let identity = if let Some(seed) = option(args, "--seed") {
+        let storage = option(args, "--storage").unwrap_or_else(|| "16g".into());
+        let model = option(args, "--model");
+        UnitIdentity::synthesize(&seed, &storage, model.as_deref()).map_err(|e| e.to_string())?
+    } else {
+        UnitIdentity::load(&PathBuf::from(required(args, "--identity")?)).map_err(|e| e.to_string())?
+    };
     let boot_args = option(args, "--boot-args").unwrap_or_else(|| kboot::DEFAULT_BOOT_ARGS.into());
     let ramdisk = option(args, "--ramdisk").map(PathBuf::from);
     let out = required(args, "--out")?;

@@ -131,7 +131,7 @@ jobs:
           import json, os
           target = os.environ["TARGET_ID"]
           catalog = json.load(open("Portable/firmware/firmware-catalog.json"))
-          entry = next(item for item in catalog if item.get("id") == target)
+          entry = next(item for item in catalog["entries"] if item.get("id") == target)
           print(entry["keys"]["RestoreRamDisk"]["file"])
           PY
           )"

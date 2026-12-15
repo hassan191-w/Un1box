@@ -157,6 +157,13 @@ fn n81_board() {
     let recovery_ramdisk = b"H+".repeat(0x900);
     let recovery = build_default(&kernel(0x8000_0000), &tree, Some(&recovery_ramdisk));
     let recovery_dt = built_dt(&recovery);
+    // Recovery must retain the native NAND boot identity; restored_external rejects
+    // a DeviceTree that was rewritten to the normal-boot NOR layout.
+    assert_eq!(
+        word(&recovery_dt, "arm-io/flash-controller0/disk", "boot-from-nand"),
+        Some(1)
+    );
+    assert!(!recovery_dt.has("arm-io/flash-controller0/disk", "boot-from-nor"));
     assert_eq!(
         words(&recovery_dt, "chosen/memory-map", "RAMDisk"),
         [0x4000_5000, recovery_ramdisk.len() as u32]

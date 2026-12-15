@@ -841,7 +841,12 @@ pub fn build_with_root(
     }
     let physical_base = board.physical_base;
     let pa = |va: usize| (va as i64 - vbase as i64 + physical_base as i64) as u32;
-    if !board.is_a6() {
+    // A restore/keybag ramdisk is a temporary boot environment for the device's
+    // native storage. Keep the N81/N18 boot-from-nand declaration in its DeviceTree:
+    // restored_external checks it before allowing a NAND restore. Normal system boots
+    // still graft the K48 NOR subtree and rename boot-from-nand so the kernel roots
+    // from the emulated NOR-backed layout.
+    if !board.is_a6() && ramdisk.is_none() {
         graft_nor(&mut dt)?;
     }
     // Host nubs (EHCI, OHCI0) up at arbitrator start, next to device mode (qemu-ios docs/ipad1/usb-keyboard.md).

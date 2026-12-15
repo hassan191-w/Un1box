@@ -149,6 +149,29 @@ class AndroidDataActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.height(12.dp))
                             Text("Apple devices", style = MaterialTheme.typography.titleSmall)
+                            Button(
+                                onClick = {
+                                    if (socket.isNotEmpty()) {
+                                        startActivity(Intent(this@AndroidDataActivity, IosFilesActivity::class.java).apply {
+                                            putExtra(IosFilesActivity.EXTRA_SOCKET, socket)
+                                        })
+                                    } else {
+                                        status = "Start the selected iOS device first to browse its live filesystem."
+                                    }
+                                },
+                                enabled = socket.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Browse live iOS filesystem")
+                            }
+                            Text(
+                                if (socket.isNotEmpty())
+                                    "Connected to the running guest. Root access is read-only when the guest service grants it."
+                                else
+                                    "The live iOS browser becomes available after the selected device starts. Offline disk browsing is not connected yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
                             if (deviceNames.isEmpty()) Text("No Apple devices have been added yet.")
                             LazyColumn(Modifier.weight(1f)) {
                                 items(deviceNames.indices.toList()) { index ->

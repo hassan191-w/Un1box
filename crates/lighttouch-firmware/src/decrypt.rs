@@ -37,7 +37,13 @@ pub struct Decrypted {
 }
 
 fn write_component(dir: &Path, name: &str, contents: &[u8]) -> Result<()> {
-    let path = dir.join(name);
+    let relative = Path::new(name);
+    if relative.is_absolute()
+        || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(crate::unsupported!("unsafe component output path: {name}"));
+    }
+    let path = dir.join(relative);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -165,8 +171,6 @@ pub fn decrypt(ipsw: &Ipsw, entry: &Entry, dir: &Path, rootfs: bool, log: &dyn F
 #[cfg(test)]
 mod output_path_tests {
     use super::write_component;
-    use std::path::Path;
-
     #[test]
     fn ramdisk_output_creates_manifest_parent_directories() {
         let root = std::env::temp_dir().join(format!(
@@ -177,7 +181,8 @@ mod output_path_tests {
         let relative = "Firmware/restore/RestoreRamDisk-ramdisk.dmg";
         write_component(&root, relative, b"ramdisk-test").unwrap();
         assert_eq!(std::fs::read(root.join(relative)).unwrap(), b"ramdisk-test");
-        std::fs::remove_dir_all(root).unwrap();
-        assert!(Path::new(relative).components().count() > 1);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(write_component(&root, "../escape.dmg", b"no").is_err());
+        assert!(!root.exists());
     }
 }

@@ -148,7 +148,7 @@ index 5c4deb04ac..545331190a 100644
 +        g_strlcpy(s->fullmac.ssid, guest_ssid, sizeof(s->fullmac.ssid));
 +    }
      object_property_add_str(obj, "bssid", sdio_get_bssid, sdio_set_bssid);
-@@ -1140,7 +1140,7 @@ static const VMStateDescription vmstate_sdio_escan = {
+@@ -1140,7 +1147,7 @@ static const VMStateDescription vmstate_sdio_escan = {
  
  static const VMStateDescription vmstate_ipod_touch_sdio = {
      .name = TYPE_IPOD_TOUCH_SDIO,
@@ -157,7 +157,7 @@ index 5c4deb04ac..545331190a 100644
      .minimum_version_id = 1,
      .pre_load = sdio_pre_load,
      .post_load = sdio_post_load,
-@@ -1175,6 +1175,10 @@ static const VMStateDescription vmstate_ipod_touch_sdio = {
+@@ -1175,6 +1182,10 @@ static const VMStateDescription vmstate_ipod_touch_sdio = {
          VMSTATE_TIMER_PTR(irq_timer, IPodTouchSDIOState),
          VMSTATE_TIMER_PTR(fullmac.scan_timer, IPodTouchSDIOState),
          VMSTATE_TIMER_PTR(fullmac.join_timer, IPodTouchSDIOState),

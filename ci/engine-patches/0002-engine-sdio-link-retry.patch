@@ -5,9 +5,9 @@ Subject: [PATCH] engine: SDIO/fullmac link retry watchdog
 
 ---
  hw/arm/bcm_fullmac.c         | 54 ++++++++++++++++++++++++++++++++++++
- hw/arm/ipod_touch_sdio.c     |  6 +++-
+ hw/arm/ipod_touch_sdio.c     | 13 ++++++++++++ -
  include/hw/net/bcm_fullmac.h |  4 +++
- 3 files changed, 63 insertions(+), 1 deletion(-)
+ 3 files changed, 70 insertions(+), 1 deletion(-)
 
 diff --git a/hw/arm/bcm_fullmac.c b/hw/arm/bcm_fullmac.c
 index b6c062c8ca..0f6561e8c6 100644
@@ -136,6 +136,18 @@ diff --git a/hw/arm/ipod_touch_sdio.c b/hw/arm/ipod_touch_sdio.c
 index 5c4deb04ac..545331190a 100644
 --- a/hw/arm/ipod_touch_sdio.c
 +++ b/hw/arm/ipod_touch_sdio.c
+
+@@ -960,3 +960,10 @@ static void ipod_touch_sdio_init(Object *obj)
+     bcm_fullmac_init(&s->fullmac, sdio_fullmac_send,
+                      sdio_fullmac_can_receive, s);
++    /* Un1box may select the one synthetic open access point before QEMU starts.
++     * This changes its advertised SSID; it does not add WPA authentication. */
++    const char *guest_ssid = g_getenv("IT_WIFI_SSID");
++    if (guest_ssid && *guest_ssid && strlen(guest_ssid) <= 32 &&
++        !strpbrk(guest_ssid, "\r\n")) {
++        g_strlcpy(s->fullmac.ssid, guest_ssid, sizeof(s->fullmac.ssid));
++    }
+     object_property_add_str(obj, "bssid", sdio_get_bssid, sdio_set_bssid);
 @@ -1140,7 +1140,7 @@ static const VMStateDescription vmstate_sdio_escan = {
  
  static const VMStateDescription vmstate_ipod_touch_sdio = {
@@ -172,17 +184,3 @@ index c728231aad..4adaeec6da 100644
      char country[3];
      uint32_t toe, toe_ol;
 
-diff --git a/hw/arm/ipod_touch_sdio.c b/hw/arm/ipod_touch_sdio.c
---- a/hw/arm/ipod_touch_sdio.c
-+++ b/hw/arm/ipod_touch_sdio.c
-@@ -962,6 +962,11 @@ static void ipod_touch_sdio_init(Object *obj)
-     bcm_fullmac_init(&s->fullmac, sdio_fullmac_send,
-                      sdio_fullmac_can_receive, s);
-+    /* Un1box may select the one synthetic open access point before QEMU starts.
-+     * This changes its advertised SSID; it does not add WPA authentication. */
-+    const char *guest_ssid = g_getenv("IT_WIFI_SSID");
-+    if (guest_ssid && *guest_ssid && strlen(guest_ssid) <= 32 &&
-+        !strpbrk(guest_ssid, "\r\n")) {
-+        g_strlcpy(s->fullmac.ssid, guest_ssid, sizeof(s->fullmac.ssid));
-+    }
-     object_property_add_str(obj, "bssid", sdio_get_bssid, sdio_set_bssid);

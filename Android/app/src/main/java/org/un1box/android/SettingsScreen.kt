@@ -77,6 +77,21 @@ internal fun SettingsScreen(host: GuestHost, onBack: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("microphone_status"))
                 }
                 SettingsGroup("Connection") {
+                    Text("Wi-Fi access point", style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    OutlinedTextField(
+                        value = s.wifiSSID,
+                        onValueChange = { s.wifiSSID = it },
+                        label = { Text("Network name (SSID)") },
+                        singleLine = true,
+                        supportingText = { Text("Up to 32 characters. Applies when the emulated device next starts.") },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("wifi_ssid")
+                    )
+                    Text("Current engine supports one open network only. Passwords, WPA/WPA2 and multiple saved networks are not implemented yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Ios6Separator(inset = 12.dp)
                     val device = host.selected
                     val carrierSubtitle = when {
                         device == null -> "Select an iPhone first"

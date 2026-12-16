@@ -124,9 +124,35 @@ jobs:
             --ipsw .work/firmware.ipsw \
             --out .work/decrypted \
             --no-rootfs > .work/report/decrypted-components.sha256
-          ramdisk="$(find .work/decrypted -type f -name '*RestoreRamDisk-ramdisk.dmg' -print -quit)"
-          if [ -z "$ramdisk" ]; then
-            echo "::error::firmwarekit did not produce a decrypted RestoreRamDisk for $TARGET_ID"
+          ramdisk_relative="$(python3 - .work/firmware.ipsw "$TARGET_ID" <<'PY'
+          import pathlib, plistlib, sys, zipfile
+          ipsw_path, target_id = sys.argv[1:]
+          target_board = target_id.split("-", 1)[0].lower()
+          with zipfile.ZipFile(ipsw_path) as archive:
+              manifest = plistlib.loads(archive.read("BuildManifest.plist"))
+          for identity in manifest.get("BuildIdentities", []):
+              info = identity.get("Info", {})
+              if str(info.get("DeviceClass", "")).lower() != target_board:
+                  continue
+              if info.get("RestoreBehavior") == "Update":
+                  continue
+              component = identity.get("Manifest", {}).get("RestoreRamDisk", {})
+              source = component.get("Info", {}).get("Path")
+              if not isinstance(source, str) or not source.endswith(".dmg"):
+                  continue
+              relative = source[:-4] + "-ramdisk.dmg"
+              pure = pathlib.PurePosixPath(relative)
+              if pure.is_absolute() or any(part in ("", ".", "..") for part in pure.parts):
+                  raise SystemExit("unsafe RestoreRamDisk path in BuildManifest")
+              print(relative)
+              break
+          else:
+              raise SystemExit(f"no RestoreRamDisk found for {target_board} in BuildManifest")
+          PY
+          )"
+          ramdisk=".work/decrypted/$ramdisk_relative"
+          if [ ! -s "$ramdisk" ]; then
+            echo "::error::firmwarekit did not produce the expected RestoreRamDisk for $TARGET_ID: $ramdisk"
             echo "Decrypted component hashes:"
             cat .work/report/decrypted-components.sha256
             exit 1

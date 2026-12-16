@@ -63,6 +63,16 @@ class AppSettings(private val context: Context) {
     var language: UiLanguage get() = languageState.value; set(v) { languageState.value = v; prefs.edit().putString("language", v.name).apply() }
 
     private val themeState = enumPref("theme", ThemeMode.SYSTEM)
+
+    /* The single open access point advertised by the current SDIO model. */
+    private val wifiSsidState = mutableStateOf(prefs.getString("wifiSSID", "qemu-ios") ?: "qemu-ios")
+    var wifiSSID: String
+        get() = wifiSsidState.value
+        set(value) {
+            val clean = value.filterNot { it == '\\r' || it == '\\n' }.take(32)
+            wifiSsidState.value = clean
+            prefs.edit().putString("wifiSSID", clean).apply()
+        }
     var theme: ThemeMode get() = themeState.value; set(v) { themeState.value = v; prefs.edit().putString("theme", v.name).apply() }
 
     private val tiltState = mutableStateOf(prefs.getBoolean("tilt", true))

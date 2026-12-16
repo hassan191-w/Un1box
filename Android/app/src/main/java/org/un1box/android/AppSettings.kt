@@ -69,7 +69,7 @@ class AppSettings(private val context: Context) {
     var wifiSSID: String
         get() = wifiSsidState.value
         set(value) {
-            val clean = value.filterNot { it == '\\r' || it == '\\n' }.take(32)
+            val clean = value.filterNot { it == '\r' || it == '\n' }.take(32)
             wifiSsidState.value = clean
             prefs.edit().putString("wifiSSID", clean).apply()
         }

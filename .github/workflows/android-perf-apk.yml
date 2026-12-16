@@ -294,7 +294,7 @@ jobs:
             [ "$package_workflow" = "$CURRENT_WORKFLOW_SHA" ]
           }
 
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 180); do
             if [ -n "$REQUESTED_RUN_ID" ]; then
               CANDIDATES="$REQUESTED_RUN_ID"
             else
@@ -332,7 +332,7 @@ jobs:
                 exit 1
               fi
             else
-              # Wait only for a pending package build with the same inputs, not unrelated runs.
+              # Wait up to 60 minutes for a pending package build with the same inputs, not unrelated runs.
               PENDING_RUNS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs?per_page=100" \
                 --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress")] | .[].id')"
               MATCHING_PENDING=0
@@ -345,7 +345,7 @@ jobs:
               done <<< "$PENDING_RUNS"
               [ "$MATCHING_PENDING" -gt 0 ] || break
             fi
-            echo "Waiting for a matching serial-49 guest-package artifact ($attempt/30)..."
+            echo "Waiting for a matching serial-49 guest-package artifact ($attempt/180)..."
             sleep 20
           done
 

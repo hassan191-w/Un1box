@@ -27,7 +27,7 @@ class WifiSsidTest {
 
     @Test
     fun removesLineBreaksAndNul() {
-        assertEquals("ab", sanitizeWifiSsid("a\\r\\nb\\u0000"))
+        assertEquals("ab", sanitizeWifiSsid("a\r\nb\u0000"))
     }
 
     @Test

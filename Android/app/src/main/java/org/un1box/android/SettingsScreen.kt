@@ -84,7 +84,7 @@ internal fun SettingsScreen(host: GuestHost, onBack: () -> Unit) {
                         onValueChange = { s.wifiSSID = it },
                         label = { Text("Network name (SSID)") },
                         singleLine = true,
-                        supportingText = { Text("Up to 32 characters. Applies when the emulated device next starts.") },
+                        supportingText = { Text("${s.wifiSSID.toByteArray(Charsets.UTF_8).size}/32 UTF-8 bytes. Applies when the emulated device next starts.") },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("wifi_ssid")
                     )
                     Text("Current engine supports one open network only. Passwords, WPA/WPA2 and multiple saved networks are not implemented yet.",

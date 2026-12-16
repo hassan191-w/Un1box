@@ -276,6 +276,11 @@ class EngineService : Service() {
             }
             // The Settings switch (AppSettings.headphones); the engine applies it only on boards that model the jack.
             val headphones = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("headphones", true)
+            // The SDIO model currently exposes one open synthetic access point; only its SSID is configurable.
+            val wifiSsid = getSharedPreferences("ui", MODE_PRIVATE)
+                .getString("wifiSSID", "qemu-ios")?.filterNot { it == '\\r' || it == '\\n' }?.take(32)
+                ?.takeIf { it.isNotBlank() } ?: "qemu-ios"
+            android.system.Os.setenv("IT_WIFI_SSID", wifiSsid, true)
             microphoneWanted = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("microphone", false)
             microphoneError = ""
             vibration = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("vibration", true)

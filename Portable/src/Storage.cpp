@@ -1816,6 +1816,10 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
                 option("nandrw", (d->state / "nand").string());
             option("gid-blobs", (d->base / "gid-blobs.bin").string());
             option("wifi", "on");
+        } else if (board == "n81ap") {
+            // iPod touch 4G uses the A4 integrated Wi-Fi device. Keep it explicitly enabled
+            // in the runtime machine config; its guest-facing wifi0 NIC needs a SLIRP backend below.
+            option("wifi", "on");
         } else if (s5l8900) {
             option("bootrom", c->bootrom_path);
             option("iboot", (d->base / "iBoot.bin").string());
@@ -1886,13 +1890,12 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         if (c->headphones)
             option("headphones", "on");
         d->args = {"LightTouch", "-M", machine};
-        if (n72) {
-            // N72's on-board Wi-Fi is enabled by the machine property above. Give its wifi0
-            // backend an explicit user-mode NAT network as well; without this the guest can
-            // associate with the emulated access point but has no upstream network to reach
-            // Cydia repositories or other internet hosts.
+        if (n72 || board == "n81ap") {
+            // N72 and the iPod touch 4G use an on-board Wi-Fi device. Give its wifi0
+            // backend an explicit user-mode NAT network so the guest has upstream connectivity.
             d->args.insert(d->args.end(), {"-netdev", "user,id=wifi0,lan=off"});
-        } else if (a6) {
+        }
+        if (a6) {
             // Its Wi-Fi is a USB HSIC device on the EHCI; its modem has a network of its own (slirp user-mode).
             d->args.insert(d->args.end(), {"-device", "usb-bcm-hsic,bus=usb-bus.0,port=4" +
                                                           (wifi_mac.empty() ? "" : ",mac=" + escape(wifi_mac))});

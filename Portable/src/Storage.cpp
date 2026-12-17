@@ -1886,7 +1886,13 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         if (c->headphones)
             option("headphones", "on");
         d->args = {"LightTouch", "-M", machine};
-        if (a6) {
+        if (n72) {
+            // N72's on-board Wi-Fi is enabled by the machine property above. Give its wifi0
+            // backend an explicit user-mode NAT network as well; without this the guest can
+            // associate with the emulated access point but has no upstream network to reach
+            // Cydia repositories or other internet hosts.
+            d->args.insert(d->args.end(), {"-netdev", "user,id=wifi0,lan=off"});
+        } else if (a6) {
             // Its Wi-Fi is a USB HSIC device on the EHCI; its modem has a network of its own (slirp user-mode).
             d->args.insert(d->args.end(), {"-device", "usb-bcm-hsic,bus=usb-bus.0,port=4" +
                                                           (wifi_mac.empty() ? "" : ",mac=" + escape(wifi_mac))});

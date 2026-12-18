@@ -136,10 +136,10 @@ diff --git a/hw/arm/ipod_touch_sdio.c b/hw/arm/ipod_touch_sdio.c
 index 5c4deb04ac..545331190a 100644
 --- a/hw/arm/ipod_touch_sdio.c
 +++ b/hw/arm/ipod_touch_sdio.c
-@@ -960,3 +960,3 @@ static void ipod_touch_sdio_init(Object *obj)
+@@ -960,2 +960,2 @@ static void ipod_touch_sdio_init(Object *obj)
      bcm_fullmac_init(&s->fullmac, sdio_fullmac_send,
                       sdio_fullmac_can_receive, s);
-@@ -1140,7 +1147,7 @@ static const VMStateDescription vmstate_sdio_escan = {
+@@ -1140,7 +1140,7 @@ static const VMStateDescription vmstate_sdio_escan = {
  
  static const VMStateDescription vmstate_ipod_touch_sdio = {
      .name = TYPE_IPOD_TOUCH_SDIO,
@@ -148,7 +148,7 @@ index 5c4deb04ac..545331190a 100644
      .minimum_version_id = 1,
      .pre_load = sdio_pre_load,
      .post_load = sdio_post_load,
-@@ -1175,6 +1182,10 @@ static const VMStateDescription vmstate_ipod_touch_sdio = {
+@@ -1175,6 +1175,10 @@ static const VMStateDescription vmstate_ipod_touch_sdio = {
          VMSTATE_TIMER_PTR(irq_timer, IPodTouchSDIOState),
          VMSTATE_TIMER_PTR(fullmac.scan_timer, IPodTouchSDIOState),
          VMSTATE_TIMER_PTR(fullmac.join_timer, IPodTouchSDIOState),

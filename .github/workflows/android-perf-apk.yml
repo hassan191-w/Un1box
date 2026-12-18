@@ -259,6 +259,9 @@ jobs:
           path: qemu-ios
           fetch-depth: 1
 
+      - name: Validate the complete engine patch stack against the pinned source
+        run: python3 tests/engine-patches/run.py --engine qemu-ios
+
       - name: Record the engine revision
         id: engine
         run: |

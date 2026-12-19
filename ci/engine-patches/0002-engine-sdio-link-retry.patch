@@ -5,7 +5,7 @@ Subject: [PATCH] engine: SDIO/fullmac link retry watchdog
 
 ---
  hw/arm/bcm_fullmac.c         | 54 ++++++++++++++++++++++++++++++++++++
- hw/arm/ipod_touch_sdio.c     |  6 +++-
+ hw/arm/ipod_touch_sdio.c     |  5 +++++-
  include/hw/net/bcm_fullmac.h |  4 +++
  3 files changed, 63 insertions(+), 1 deletion(-)
 
@@ -171,3 +171,4 @@ index c728231aad..4adaeec6da 100644
      uint8_t bssid[6];
      char country[3];
      uint32_t toe, toe_ol;
+

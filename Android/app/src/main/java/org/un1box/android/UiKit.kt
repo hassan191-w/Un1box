@@ -164,10 +164,8 @@ internal fun LtNavBar(current: Screen, onNavigate: (Screen) -> Unit, modifier: M
     val items = listOf(
         Screen.HOME to Ios6TabItem("Device", LtIcons.Phone),
         Screen.STORE to Ios6TabItem("Store", LtIcons.Bag),
-        Screen.JAILBREAK to Ios6TabItem("Jailbreak", LtIcons.Puzzle),
         Screen.SETTINGS to Ios6TabItem("Settings", Icons.Filled.Settings))
-    val tags = mapOf(Screen.STORE to "open_store", Screen.JAILBREAK to "open_jailbreak",
-        Screen.SETTINGS to "open_settings")
+    val tags = mapOf(Screen.STORE to "open_store", Screen.SETTINGS to "open_settings")
     val selected = items.indexOfFirst { it.first == current }.coerceAtLeast(0)
     Ios6TabBar(items.map { it.second }, selected, { index -> onNavigate(items[index].first) },
         modifier, tags.mapKeys { (screen, _) -> items.indexOfFirst { it.first == screen } })

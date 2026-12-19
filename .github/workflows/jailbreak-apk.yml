@@ -31,6 +31,15 @@ name: Jailbreak APK
 # tools, the Rust firmwarekit built here, and the same build steps -- the jailbreak APK is signed with the
 # jailbreak keystore, which the workflow generates once and caches beside the normal one.
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - crates/lighttouch-firmware/**
+      - ci/engine-patches/**
+      - Android/app/src/main/java/org/un1box/android/**
+      - Android/app/src/main/aidl/org/un1box/android/**
+      - .github/workflows/jailbreak-apk.yml
+      - .github/workflows/android-perf-apk.yml
   workflow_dispatch:
     inputs:
       engine_repository:
@@ -96,5 +105,5 @@ jobs:
       angle_arm64: "true"
       engine_pgo: "true"
       dependency_verification: ${{ inputs.dependency_verification }}
-      create_release: ${{ inputs.create_release }}
+      create_release: ${{ github.event_name == 'pull_request' && 'false' || inputs.create_release }}
       jailbreak: "true"

@@ -5,8 +5,9 @@ Outputs (OUTPUT/arm64-v8a), both static, stripped PIE executables named so the
 APK carries them as native libraries and the app can exec them from
 nativeLibraryDir (which requires extracted native libs):
 
-  libusbmuxd_qemu.so   usbmuxd-qemu daemon (samhenrigold/usbmuxd QEMU backend)
-  liblt_appservice.so  Android/native-services/lt_appservice.c
+  libusbmuxd_qemu.so       usbmuxd-qemu daemon (samhenrigold/usbmuxd QEMU backend)
+  liblt_appservice.so      Android/native-services/lt_appservice.c
+  libusb_recovery_bridge.so Android/native-services/recovery (TCPUSB/RPC bridge)
 
 Every source is hash-pinned by build-support/dependencies.json (the daemon by
 git revision). OpenSSL, libusb, libplist, libimobiledevice-glue, libusbmuxd,
@@ -58,6 +59,10 @@ DAEMON_PATCHES = (  # applied in this order
     ('large-transactions', APP / 'build-support/patches/usbmuxd-qemu-large-transactions.patch'),
 )
 HELPER = APP / 'Android/native-services/lt_appservice.c'
+RECOVERY = APP / 'Android/native-services/recovery'
+RECOVERY_SOURCES = tuple(RECOVERY / name for name in ('recovery_bridge.c', 'recovery_tcpusb.c', 'recovery_tcpusb.h', 'recovery_io.h', 'recovery_wire.h', 'irecovery_transport.inc', 'patch-libirecovery.py', 'irecovery_jni.c', 'LGPL-2.1.txt'))
+IRECOVERY_COMMIT = '93c117c29b1f6669bc4ceca8b84e1df06449fe33'
+IRECOVERY_URL = 'https://github.com/libimobiledevice/libirecovery.git'
 CURL_STUB = (HERE / 'curl-stub/curl/curl.h', HERE / 'curl-stub/curl_stub.c')
 DEFAULT_CACHE = Path.home() / 'Documents/LightTouch-Development/port-workspace/builds'
 
@@ -143,12 +148,13 @@ def main():
     packages = [pinned[name] for name in ORDER]
 
     recipe = dict(schema=1, abi=ABI, android_api=API, ndk_revision=ndk_revision, packages=packages,
-                  daemon_revision=DAEMON, recipe_sha256=sha(__file__),
+                  daemon_revision=DAEMON, irecovery_revision=IRECOVERY_COMMIT, recipe_sha256=sha(__file__),
                   patch_sha256=sha(LIB_PATCH), limits_patch_sha256=sha(LIB_LIMITS_PATCH),
                   plist_patch_sha256=sha(PLIST_PATCH),
                   daemon_patches={name: sha(path) for name, path in DAEMON_PATCHES},
                   curl_stub_sha256={p.name: sha(p) for p in CURL_STUB},
                   helper_source_sha256=sha(HELPER),
+                  recovery_source_sha256={p.name: sha(p) for p in RECOVERY_SOURCES},
                   compiler=subprocess.check_output([str(cc), '--version'], text=True).splitlines()[0])
     stamp = output / 'build-recipe.json'
     # The helper is the last link step and feeds no library, so editing it reuses the output.
@@ -283,6 +289,52 @@ def main():
     if executable.read_bytes()[:4] != b'\x7fELF':
         raise RuntimeError('Refuse to package a libtool build-tree wrapper')
 
+    # The upstream libirecovery CLI, patched only at its USB transport boundary.
+    # Its iBSS upload, DFU CRC and mode-specific packet logic remain unmodified.
+    irecovery_source = build / 'libirecovery-source'
+    if not irecovery_source.exists():
+        run(['git', 'clone', '--no-hardlinks', '--quiet', '--no-checkout', IRECOVERY_URL, irecovery_source], build)
+    try:
+        run(['git', 'cat-file', '-e', IRECOVERY_COMMIT + '^{commit}'], irecovery_source)
+    except subprocess.CalledProcessError:
+        run(['git', 'fetch', '--quiet', 'origin', IRECOVERY_COMMIT], irecovery_source)
+    run(['git', '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--force', '--detach', IRECOVERY_COMMIT], irecovery_source)
+    actual_irecovery = subprocess.check_output(['git', '-C', str(irecovery_source), 'rev-parse', 'HEAD'], text=True).strip()
+    if actual_irecovery != IRECOVERY_COMMIT:
+        raise RuntimeError('Unexpected libirecovery source revision')
+    patched_source = irecovery_source / 'src/libirecovery.c'
+    if 'UN1BOX_QEMU_TRANSPORT_V1' not in patched_source.read_text():
+        run(['python3', RECOVERY / 'patch-libirecovery.py', patched_source,
+                 RECOVERY / 'irecovery_transport.inc', irecovery_source / 'tools/irecovery.c'], build)
+    irecovery_pc = subprocess.check_output(
+        ['pkg-config', '--static', '--cflags', '--libs', 'libusb-1.0', 'libimobiledevice-glue-1.0'],
+        env=env, text=True).split()
+    irecovery_binary = build / 'irecovery_qemu'
+    run([cc] + flags.split() + ['-std=gnu11', '-DIRECV_STATIC',
+                                '-DPACKAGE_VERSION="qemu-93c117c"',
+                                '-DPACKAGE_URL="https://github.com/libimobiledevice/libirecovery"',
+                                '-DPACKAGE_BUGREPORT="https://github.com/libimobiledevice/libirecovery/issues"',
+                                '-I', irecovery_source / 'include',
+                                '-fPIE', '-pie', patched_source,
+                                irecovery_source / 'tools/irecovery.c',
+                                '-o', irecovery_binary] + ldflags.split() + irecovery_pc + ['-pthread'], build)
+    symbols = subprocess.check_output([str(nm), '--defined-only', str(irecovery_binary)], text=True) if False else ''
+    if not irecovery_binary.read_bytes().startswith(b'\x7fELF'):
+        raise RuntimeError('Refuse to package a non-ELF libirecovery executable')
+
+    # JNI-facing shared lib: device-mode queries only; stock irecovery CLI performs iBSS upload.
+    irecovery_jni = build / 'libirecovery_jni.so'
+    run([cc] + flags.split() + ['-std=gnu11', '-DIRECV_STATIC',
+                                '-DPACKAGE_VERSION="qemu-93c117c"',
+                                '-DPACKAGE_URL="https://github.com/libimobiledevice/libirecovery"',
+                                '-DPACKAGE_BUGREPORT="https://github.com/libimobiledevice/libirecovery/issues"',
+                                '-I', irecovery_source / 'include',
+                                '-shared', '-fPIC', '-Wl,--no-undefined',
+                                patched_source, RECOVERY / 'irecovery_jni.c',
+                                '-o', irecovery_jni] + ldflags.split() + irecovery_pc + ['-pthread'], build)
+    if not irecovery_jni.read_bytes().startswith(b'\x7fELF'):
+        raise RuntimeError('Refuse to package a non-ELF JNI libirecovery library')
+
     # The helper.
     pc = subprocess.check_output(['pkg-config', '--static', '--cflags', '--libs', 'libimobiledevice-1.0', 'libplist-2.0'],
                                  env=env, text=True).split()
@@ -290,10 +342,22 @@ def main():
     run([cc] + flags.split() + ['-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror=implicit-function-declaration',
                                 '-fPIE', '-pie', HELPER, '-o', helper] + ldflags.split() + pc + ['-lm'], build)
 
+    # The Recovery bridge is deliberately self-contained: Android's bionic
+    # supplies sockets, poll, pthreads and clocks; it must not link libusb or
+    # libimobiledevice because its only USB peer is QEMU's TCPUSB endpoint.
+    recovery_bridge = build / 'usb_recovery_bridge'
+    run([cc] + flags.split() + ['-Wall', '-Wextra', '-Werror=implicit-function-declaration',
+                                '-fPIE', '-pie', '-I', RECOVERY,
+                                RECOVERY / 'recovery_bridge.c',
+                                RECOVERY / 'recovery_tcpusb.c',
+                                '-o', recovery_bridge] + ldflags.split() + ['-pthread'], build)
+
     results = {}
     readelf = tools / 'llvm-readelf'
     nm = tools / 'llvm-nm'
-    for source, name in ((executable, 'libusbmuxd_qemu.so'), (helper, 'liblt_appservice.so')):
+    for source, name in ((executable, 'libusbmuxd_qemu.so'), (helper, 'liblt_appservice.so'),
+                         (recovery_bridge, 'libusb_recovery_bridge.so'),
+                         (irecovery_binary, 'libirecovery_qemu.so'), (irecovery_jni, 'libirecovery_jni.so')):
         unstripped = build / (name + '.unstripped')
         shutil.copyfile(source, unstripped)
         # Nothing from libtatsu or the curl stub may reach a shipped executable.
@@ -308,7 +372,9 @@ def main():
         if not set(needed) <= ALLOWED_NEEDED:
             raise RuntimeError('{} needs non-system libraries: {}'.format(name, needed))
         headers = subprocess.check_output([str(readelf), '-hl', str(target)], text=True)
-        if 'DYN' not in headers or '/system/bin/linker64' not in headers or 'AArch64' not in headers:
+        if 'DYN' not in headers or 'AArch64' not in headers:
+            raise RuntimeError(name + ' is not an AArch64 Android ELF DYN image')
+        if name != 'libirecovery_jni.so' and '/system/bin/linker64' not in headers:
             raise RuntimeError(name + ' is not an AArch64 Android PIE executable')
         results[name] = dict(sha256=sha(target), size=target.stat().st_size, needed=needed)
 

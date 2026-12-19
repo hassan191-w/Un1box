@@ -7,6 +7,33 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+/**
+ * Keep a Wi-Fi SSID valid for the 802.11 32-octet limit. Count UTF-8 bytes rather than
+ * UTF-16 code units so Arabic text and supplementary characters are never cut mid-character.
+ */
+internal fun sanitizeWifiSsid(value: String): String {
+    val clean = value.filterNot { it == '\r' || it == '\n' || it == '\u0000' }
+    val result = StringBuilder()
+    var usedBytes = 0
+    var index = 0
+    while (index < clean.length) {
+        val codePoint = clean.codePointAt(index)
+        val charCount = Character.charCount(codePoint)
+        // Ignore an unpaired UTF-16 surrogate rather than passing malformed text to native code.
+        if (Character.isSurrogate(clean[index]) && charCount == 1) {
+            index++
+            continue
+        }
+        val part = clean.substring(index, index + charCount)
+        val byteCount = part.toByteArray(Charsets.UTF_8).size
+        if (usedBytes + byteCount > 32) break
+        result.append(part)
+        usedBytes += byteCount
+        index += charCount
+    }
+    return result.toString()
+}
+
 enum class ThemeMode(val label: String) { SYSTEM("System"), DARK("Dark"), LIGHT("Light") }
 enum class OverlayLevel(val label: String) { OFF("Off"), FPS("FPS"), COMPACT("Basic"), FULL("Full") }
 enum class OverlayCorner(val label: String, val glyph: String) { TOP_LEFT("Top left", "↖"), TOP_RIGHT("Top right", "↗"), BOTTOM_LEFT("Bottom left", "↙"), BOTTOM_RIGHT("Bottom right", "↘") }
@@ -63,6 +90,16 @@ class AppSettings(private val context: Context) {
     var language: UiLanguage get() = languageState.value; set(v) { languageState.value = v; prefs.edit().putString("language", v.name).apply() }
 
     private val themeState = enumPref("theme", ThemeMode.SYSTEM)
+
+    /* The single open access point advertised by the current SDIO model. */
+    private val wifiSsidState = mutableStateOf(prefs.getString("wifiSSID", "qemu-ios") ?: "qemu-ios")
+    var wifiSSID: String
+        get() = wifiSsidState.value
+        set(value) {
+            val clean = sanitizeWifiSsid(value)
+            wifiSsidState.value = clean
+            prefs.edit().putString("wifiSSID", clean).apply()
+        }
     var theme: ThemeMode get() = themeState.value; set(v) { themeState.value = v; prefs.edit().putString("theme", v.name).apply() }
 
     private val tiltState = mutableStateOf(prefs.getBoolean("tilt", true))

@@ -36,6 +36,21 @@ pub struct Decrypted {
     pub files: Vec<String>,
 }
 
+fn write_component(dir: &Path, name: &str, contents: &[u8]) -> Result<()> {
+    let relative = Path::new(name);
+    if relative.is_absolute()
+        || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(crate::unsupported!("unsafe component output path: {name}"));
+    }
+    let path = dir.join(relative);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, contents)?;
+    Ok(())
+}
+
 pub fn decrypt(ipsw: &Ipsw, entry: &Entry, dir: &Path, rootfs: bool, log: &dyn Fn(&str)) -> Result<Decrypted> {
     let comp = build_components(ipsw, &entry.board)?;
     std::fs::create_dir_all(dir)?;
@@ -119,7 +134,8 @@ pub fn decrypt(ipsw: &Ipsw, entry: &Entry, dir: &Path, rootfs: bool, log: &dyn F
             continue;
         }
         let out = format!("{}-ramdisk.dmg", &p[..p.len() - 4]);
-        std::fs::write(dir.join(&out), dec(p, plain_tail)?)?;
+        // BuildManifest paths can contain directories; preserve the relative path and create parents.
+        write_component(dir, &out, &dec(p, plain_tail)?)?;
         files.push(out);
     }
     if rootfs {
@@ -149,4 +165,24 @@ pub fn decrypt(ipsw: &Ipsw, entry: &Entry, dir: &Path, rootfs: bool, log: &dyn F
         files.push("rootfs.dmg".to_string());
     }
     Ok(Decrypted { plain_tail, paths: comp, files })
+}
+
+
+#[cfg(test)]
+mod output_path_tests {
+    use super::write_component;
+    #[test]
+    fn ramdisk_output_creates_manifest_parent_directories() {
+        let root = std::env::temp_dir().join(format!(
+            "un1box-ramdisk-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let relative = "Firmware/restore/RestoreRamDisk-ramdisk.dmg";
+        write_component(&root, relative, b"ramdisk-test").unwrap();
+        assert_eq!(std::fs::read(root.join(relative)).unwrap(), b"ramdisk-test");
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(write_component(&root, "../escape.dmg", b"no").is_err());
+        assert!(!root.exists());
+    }
 }

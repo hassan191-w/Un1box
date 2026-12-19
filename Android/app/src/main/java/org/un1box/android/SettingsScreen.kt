@@ -77,6 +77,21 @@ internal fun SettingsScreen(host: GuestHost, onBack: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("microphone_status"))
                 }
                 SettingsGroup("Connection") {
+                    Text("Wi-Fi access point", style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    OutlinedTextField(
+                        value = s.wifiSSID,
+                        onValueChange = { s.wifiSSID = it },
+                        label = { Text("Network name (SSID)") },
+                        singleLine = true,
+                        supportingText = { Text("${s.wifiSSID.toByteArray(Charsets.UTF_8).size}/32 UTF-8 bytes. Applies when the emulated device next starts.") },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("wifi_ssid")
+                    )
+                    Text("Current engine supports one open network only. Passwords, WPA/WPA2 and multiple saved networks are not implemented yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    Ios6Separator(inset = 12.dp)
                     val device = host.selected
                     val carrierSubtitle = when {
                         device == null -> "Select an iPhone first"
@@ -145,6 +160,17 @@ internal fun SettingsScreen(host: GuestHost, onBack: () -> Unit) {
                         enabled = host.selected != null && !host.active && !host.busy) { host.pickGuestTools() }
                     ActionRow(LtIcons.Download, "Prepare from an IPSW", "Choose a device and iOS version; Un1box downloads Apple's firmware and builds it here",
                         enabled = !host.active && !host.busy) { host.openPreparation() }
+                }
+                SettingsGroup("Quick access") {
+                    ActionRow(LtIcons.Phone, "Manage devices", "View connected devices and choose the active device", tag = "quick_manage_devices") {
+                        host.openDevices()
+                    }
+                    ActionRow(LtIcons.Download, "Prepare iOS firmware", "Download and prepare compatible Apple firmware", enabled = !host.active && !host.busy, tag = "quick_prepare_firmware") {
+                        host.openPreparation()
+                    }
+                    ActionRow(LtIcons.File, "Export diagnostics", "Save app, engine and device logs as a ZIP file", enabled = !host.logsBusy, tag = "quick_export_diagnostics") {
+                        host.exportLogs()
+                    }
                 }
                 SettingsGroup("About") {
                     ActionRow(LtIcons.Info, "Un1box ${BuildConfig.VERSION_NAME}", "Classic iOS for Android") {}

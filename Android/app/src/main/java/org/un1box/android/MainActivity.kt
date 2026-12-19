@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     private var workerPid by mutableIntStateOf(0)
     override var sessionOwned by mutableStateOf(false)
         private set
-    private data class GuestStartRequest(val recordId: String, val coldRecovery: Boolean)
+    private data class GuestStartRequest(val recordId: String, val coldRecovery: Boolean, val bootMode: String = "normal")
     private var pendingGuestRequest: GuestStartRequest? = null
     private var pendingGuestStart = false
     private var guestStartRequested = false
@@ -320,7 +320,23 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                             profileNotice = b.getString("profileNotice") ?: ""
                             sessionOwned = b.getBoolean("sessionStarted")
                             val socket = if (status == "running") b.getString("usbMuxSocket") ?: "" else ""
-                            if (socket != muxSocket) { muxSocket = socket; store.guestChanged(); if (socket.isNotEmpty() && overlay == Screen.STORE) store.refreshGuest() }
+                            if (socket != muxSocket) {
+                                muxSocket = socket
+                                store.guestChanged()
+                                if (socket.isNotEmpty()) {
+                                    if (overlay == Screen.STORE) store.refreshGuest()
+                                    // Warm the AFC session as soon as the guest is ready, not when the
+                                    // user first opens Files. The worker runs off the UI thread and keeps
+                                    // the session alive for the file manager to reuse.
+                                    Thread({
+                                        runCatching {
+                                            FilesLink.use(applicationContext, socket) { it.list("/") }
+                                        }
+                                    }, "ios-files-warmup").apply { isDaemon = true; start() }
+                                } else {
+                                    FilesLink.closeIfIdle(0)
+                                }
+                            }
                             appServicesError = b.getString("appServicesError") ?: ""
                             cameraStatus = b.getString("cameraStatus") ?: ""
                             microphoneStatus = b.getString("microphoneStatus") ?: ""
@@ -459,7 +475,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 CompositionLocalProvider(LocalIosBottomInset provides systemBottom) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     // The guest layout stays composed under full-page overlays so its Surface and lease survive them.
-                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface)
+                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface, onOpenFiles = ::openIosFiles)
                     // Pages rise into place rather than appearing: the guest keeps running behind them.
                     AnimatedContent(overlay, Modifier.fillMaxSize(), transitionSpec = {
                         (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith fadeOut(tween(120))
@@ -470,7 +486,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                                 CircularProgressIndicator(Modifier.size(34.dp), color = Ios6.Blue, strokeWidth = 3.dp)
                             }
                         }
-                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(),
+                        Screen.SETUP -> SetupWizard(setup, canCancel = records.isNotEmpty(), onSkipSetup = { overlay = null },
                             onPickFolder = { pickFolder.launch(null) }, onPickSystem = { pickSystem.launch(arrayOf("application/octet-stream", "*/*")) },
                             onPickRom = { pickRom.launch(arrayOf("application/octet-stream", "*/*")) },
                             onCreate = ::createDevice, onPrepare = { openPreparation() },
@@ -533,6 +549,34 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun dismissError() { dismissedError = error; error = "" }
     override fun start() = startGuest()
     override fun recover() = startGuest(coldRecovery = true)
+    override fun bootMode(mode: String) {
+        if (mode != "recovery") { startGuest(bootMode = mode); return }
+        val device = selected
+        if (device == null || device.board != "n72ap" || device.build != "7E18") {
+            error = "Automatic Recovery requires the iPod touch 2G with iOS 3.1.3 (7E18)."
+            return
+        }
+        if (runCatching { N72RecoveryFirmware.requireAvailable(this) }.isSuccess) {
+            startGuest(bootMode = mode)
+            return
+        }
+        // The dedicated Recovery iBSS is fetched from Apple's Recovery image endpoint,
+        // independently of the main restore IPSW and any imported guest data.
+        if (busy) return
+        busy = true
+        error = ""
+        Thread({
+            val failure = runCatching { N72RecoveryFirmware.stage(this@MainActivity) }.exceptionOrNull()
+            handler.post {
+                busy = false
+                if (failure != null) {
+                    error = "Could not prepare the verified Recovery iBSS: ${failure.message ?: failure.javaClass.simpleName}"
+                } else {
+                    startGuest(bootMode = mode)
+                }
+            }
+        }, "stage-recovery-ibss").start()
+    }
     override fun stop() = stopGuest()
     override fun forceStop() {
         val worker = engine ?: return
@@ -567,6 +611,15 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun endFakeCall() = modemCommand("remote-hangup", "on")
     override fun fakeSms(number: String, text: String) = modemCommand("incoming-sms", "$number|$text")
     override fun screenshot() = capture()
+    private fun openIosFiles() {
+        val summaries = devices
+        startActivity(Intent(this, AndroidDataActivity::class.java).apply {
+            putExtra(AndroidDataActivity.EXTRA_SOCKET, muxSocket.takeIf { status == "running" }.orEmpty())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_NAMES, summaries.map { it.name }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_DETAILS, summaries.map { it.subtitle }.toTypedArray())
+            putExtra(AndroidDataActivity.EXTRA_DEVICE_SELECTED, selected?.name.orEmpty())
+        })
+    }
     override fun navigate(screen: Screen) {
         when (screen) {
             Screen.HOME, Screen.FULLSCREEN -> { base = screen; overlay = null }
@@ -1151,6 +1204,8 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
         val timings = state.getString("timings") ?: ""; val started = SystemClock.elapsedRealtime()
         Thread({
             var name = ""; var selected = false
+            var recoveryAssetReady = false
+            val needsN72RecoveryAsset = board == "n72ap" && build == "7E18"
             val result = try {
                 checkNotNull(worker) { "Device worker unavailable" }
                 name = defaultDeviceName(board, build, firmwareTargets, devices.map { it.name })
@@ -1162,6 +1217,17 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                     if (result.isEmpty()) {
                         val created = worker.records().firstOrNull { it.getString("id") !in before }
                         selected = created != null && status !in listOf("running", "paused", "starting", "stopping") && worker.select(created.getString("id")).isEmpty()
+                        // The large IPSW is deleted below after import. Preserve its signed iBSS first,
+                        // so the later Recovery path does not depend on a file that preparation discards.
+                        if (needsN72RecoveryAsset && ipsw.isNotBlank()) {
+                            try {
+                                val retained = N72RecoveryFirmware.stage(this@MainActivity)
+                                recoveryAssetReady = true
+                                AppLog.i("Retained verified N72/7E18 iBSS for Recovery at ${retained.absolutePath}")
+                            } catch (failure: Throwable) {
+                                AppLog.e("Could not retain N72/7E18 iBSS; keeping the original IPSW for retry", failure)
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) { e.message ?: "Device worker exited during import" }
@@ -1171,15 +1237,19 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 // The device holds its own copy now; the prepared output and the IPSW only take space.
                 File(destination).walkTopDown().forEach { it.setWritable(true, true) }
                 File(destination).deleteRecursively(); File("$destination.native.log").delete()
-                if (ipsw.startsWith(filesDir.absolutePath)) File(ipsw).delete()
+                if (ipsw.startsWith(filesDir.absolutePath) && (!needsN72RecoveryAsset || recoveryAssetReady)) File(ipsw).delete()
             }
             handler.post {
                 busy = false; preparedImportInFlight = false; prep.importError = result
                 if (result.isEmpty()) {
                     retainedPreparedOutput = ""
                     if (PreparationNote.read(this)?.optString("destination") == destination) PreparationNote.clear(this)
-                    if (ipsw.startsWith(filesDir.absolutePath)) prep.ipswPath = ""
-                    getSharedPreferences("preparation-imports", MODE_PRIVATE).edit().putString("preparedImported", destination).remove("pendingPrepared").remove("ipsw").apply()
+                    val mayDiscardIpsw = !needsN72RecoveryAsset || recoveryAssetReady
+                    if (ipsw.startsWith(filesDir.absolutePath) && mayDiscardIpsw) prep.ipswPath = ""
+                    val imports = getSharedPreferences("preparation-imports", MODE_PRIVATE).edit()
+                        .putString("preparedImported", destination).remove("pendingPrepared")
+                    if (mayDiscardIpsw) imports.remove("ipsw") else if (ipsw.isNotBlank()) imports.putString("ipsw", ipsw)
+                    imports.apply()
                     refreshDevices(); releaseFirmware(); preparationOpen = false; prep.preparation = null; prep.step = PrepareStep.DEVICE
                     if (selected) {
                         setup.reset(firstRun = false); setup.created = name; setup.step = SetupStep.DONE; overlay = Screen.SETUP
@@ -1394,10 +1464,10 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
             } else retained?.takeIf { it.isNotEmpty() }?.let { handler.post { workerEvidenceDelivery.deliver(evidenceGeneration) { error = it } } }
         }, "worker-retained-error").start()
     }
-    private fun startGuest(coldRecovery: Boolean = false, retainedRequest: GuestStartRequest? = null) {
+    private fun startGuest(coldRecovery: Boolean = false, bootMode: String = "normal", retainedRequest: GuestStartRequest? = null) {
         if (engineRestarting) return
         val request = retainedRequest ?: GuestStartRequest(
-            selected?.id ?: run { error = "Select a device"; status = "stopped"; return }, coldRecovery)
+            selected?.id ?: run { error = "Select a device"; status = "stopped"; return }, coldRecovery, bootMode)
         // Preserve the exact record and explicit recovery choice across worker
         // disposal/rebinding; later device-list refreshes cannot change the request.
         pendingGuestRequest = request
@@ -1432,7 +1502,11 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                     if (result.isEmpty()) AppLog.i("Guest tools updated for ${request.recordId.take(8)} to ${tools.name}") else AppLog.w("Guest tools not updated: $result")
                 } } catch (failure: Exception) { AppLog.e("Guest tools not updated", failure) }
                 AppLog.i("Starting ${request.recordId.take(8)}" + if (request.coldRecovery) " (recovering retained state)" else "")
-                val b = if (request.coldRecovery) worker.recoverStart(request.recordId) else worker.start(request.recordId)
+                val b = when {
+                    request.bootMode != "normal" -> worker.startBootMode(request.recordId, request.bootMode)
+                    request.coldRecovery -> worker.recoverStart(request.recordId)
+                    else -> worker.start(request.recordId)
+                }
                 handler.post { if (engine?.asBinder() == worker.asBinder()) error = b.getString("error") ?: "" }
             }
             catch (failure: Exception) { handler.post {

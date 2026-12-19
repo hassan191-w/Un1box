@@ -475,7 +475,7 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
                 CompositionLocalProvider(LocalIosBottomInset provides systemBottom) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     // The guest layout stays composed under full-page overlays so its Surface and lease survive them.
-                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface, onOpenFiles = ::openIosFiles)
+                    if (base == Screen.FULLSCREEN) FullscreenScreen(this@MainActivity, guestSurface) else HomeScreen(this@MainActivity, guestSurface)
                     // Pages rise into place rather than appearing: the guest keeps running behind them.
                     AnimatedContent(overlay, Modifier.fillMaxSize(), transitionSpec = {
                         (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 28 }) togetherWith fadeOut(tween(120))
@@ -611,15 +611,6 @@ class MainActivity : ComponentActivity(), SensorEventListener, GuestHost {
     override fun endFakeCall() = modemCommand("remote-hangup", "on")
     override fun fakeSms(number: String, text: String) = modemCommand("incoming-sms", "$number|$text")
     override fun screenshot() = capture()
-    private fun openIosFiles() {
-        val summaries = devices
-        startActivity(Intent(this, AndroidDataActivity::class.java).apply {
-            putExtra(AndroidDataActivity.EXTRA_SOCKET, muxSocket.takeIf { status == "running" }.orEmpty())
-            putExtra(AndroidDataActivity.EXTRA_DEVICE_NAMES, summaries.map { it.name }.toTypedArray())
-            putExtra(AndroidDataActivity.EXTRA_DEVICE_DETAILS, summaries.map { it.subtitle }.toTypedArray())
-            putExtra(AndroidDataActivity.EXTRA_DEVICE_SELECTED, selected?.name.orEmpty())
-        })
-    }
     override fun navigate(screen: Screen) {
         when (screen) {
             Screen.HOME, Screen.FULLSCREEN -> { base = screen; overlay = null }

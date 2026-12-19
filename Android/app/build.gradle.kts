@@ -27,10 +27,10 @@ android {
         if (jailbreak) applicationIdSuffix = ".jb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
+        versionCode = 16
         // Which build is running, in Settings and in a profile: the jailbreak app id already tells them
         // apart, and this is what a person reads off the phone.
-        versionName = "0.0.15" + (if (jailbreak) "-jailbreak" else "")
+        versionName = "0.16" + (if (jailbreak) "-jailbreak" else "")
         // The launcher label, through a resource because a manifest string cannot be renamed per build:
         // two "Un1box" icons side by side would be a guess, not a choice.
         resValue("string", "app_name", if (jailbreak) "Un1box JB" else "Un1box")
@@ -124,7 +124,7 @@ providers.gradleProperty("guestToolsDir").orNull?.let { input ->
 
 // Optional private usbmuxd-qemu daemon and IPA helper (Android/packaging/build-mobile-android.py OUTPUT/arm64-v8a).
 providers.gradleProperty("mobileServicesArm64").orNull?.let { input ->
-    val executables = listOf("libusbmuxd_qemu.so", "liblt_appservice.so", "libusb_recovery_bridge.so", "libirecovery_qemu.so", "libirecovery_jni.so")
+    val executables = listOf("libusbmuxd_qemu.so", "liblt_appservice.so")
     require(executables.all { file("$input/$it").isFile }) { "mobileServicesArm64 must contain ${executables.joinToString()}" }
     require("arm64-v8a" in providers.gradleProperty("targetAbis").orElse("arm64-v8a,x86_64").get().split(",")) {
         "mobileServicesArm64 requires arm64-v8a in targetAbis"

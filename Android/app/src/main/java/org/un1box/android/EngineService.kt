@@ -263,6 +263,11 @@ class EngineService : Service() {
             val flushCodeCacheOnApp = if (reduceAppSwitchPauses) "off" else "on"
             android.system.Os.setenv("LT_FLUSH_ON_APP", flushCodeCacheOnApp, true)
             android.system.Os.setenv("LT_FLUSH_SETTLE", flushCodeCacheOnApp, true)
+            // iPod touch 4G boot diagnosis: keep the experimental TCG fast paths off for this
+            // session. The engine enables both by default on Android; each can be re-enabled
+            // explicitly through the existing debug-env file when doing a controlled A/B test.
+            android.system.Os.setenv("LT_TB_LOOKUP_INLINE", "off", true)
+            android.system.Os.setenv("LT_IBTC_L2", "off", true)
             // Perf work on debug builds (create these with run-as): files/debug-vcpu-accounting logs the
             // vCPU's run/halt/BQL split every 5 s to files/logs/engine.log (LT_LOG_UNCAPPED=1 keeps it whole); files/debug-env
             // holds KEY=VALUE engine environment lines, e.g. QEMU_PERFMAP_DIR=<files>/perfmap for JIT

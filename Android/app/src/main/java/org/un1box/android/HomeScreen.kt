@@ -61,12 +61,12 @@ import kotlinx.coroutines.launch
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit, onOpenFiles: () -> Unit = {}) {
+internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) -> Unit) {
     var confirmStop by remember { mutableStateOf(false) }
     var dockHeight by remember { mutableStateOf(0) }
     Ios6WallpaperPage(Modifier.semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            HomeTopBar(host, onOpenFiles)
+            HomeTopBar(host)
             // The device fits this room, but its drawing runs on under the dock and off the screen's sides and
             // bottom; only the top stays clear, cut where the top bar ends.
             Box(Modifier.weight(1f).fillMaxWidth().drawWithContent {
@@ -100,7 +100,7 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
 
 /** The iOS 6 navigation bar: the selected device on the left, its session state on the right. */
 @Composable
-private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
+private fun HomeTopBar(host: GuestHost) {
     val device = host.selected
     var bootMenuExpanded by remember { mutableStateOf(false) }
     Ios6NavBar(
@@ -109,7 +109,6 @@ private fun HomeTopBar(host: GuestHost, onOpenFiles: () -> Unit) {
         start = {
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
-                Ios6BarButton(icon = LtIcons.Folder, label = "Android Data", onClick = onOpenFiles, tag = "open_android_data")
                 Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
                 if (device?.board == "n72ap") {
                     Box {

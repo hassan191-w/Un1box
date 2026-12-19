@@ -5,6 +5,10 @@ name: Build iOS guest packages
 # must be rebased before either default is advanced to a newer perf revision.
 
 on:
+  # Build the matching serial-49 guest package when this diagnostic branch changes.
+  # The Android APK workflow waits for this artifact before continuing.
+  push:
+    branches: [diagnostic/ipod4g-tcg-fastpaths]
   pull_request:
     branches: [main]
     paths:

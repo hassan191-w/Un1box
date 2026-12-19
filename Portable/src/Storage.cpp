@@ -1893,13 +1893,13 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
         if (n72 || board == "n81ap") {
             // N72 and the iPod touch 4G use an on-board Wi-Fi device. Give its wifi0
             // backend an explicit user-mode NAT network so the guest has upstream connectivity.
-            d->args.insert(d->args.end(), {"-netdev", "user,id=wifi0,lan=off"});
+            d->args.insert(d->args.end(), {"-netdev", "user,id=wifi0,lan=off,ipv6=off"});
         }
         if (a6) {
             // Its Wi-Fi is a USB HSIC device on the EHCI; its modem has a network of its own (slirp user-mode).
             d->args.insert(d->args.end(), {"-device", "usb-bcm-hsic,bus=usb-bus.0,port=4" +
                                                           (wifi_mac.empty() ? "" : ",mac=" + escape(wifi_mac))});
-            d->args.insert(d->args.end(), {"-netdev", "user,id=wifi0,lan=off"});
+            d->args.insert(d->args.end(), {"-netdev", "user,id=wifi0,lan=off,ipv6=off"});
             d->args.insert(d->args.end(), {"-netdev", "user,id=cell0,lan=off"});
             if (!imei.empty())
                 d->args.insert(d->args.end(), {"-global", "ios-baseband.imei=" + imei});

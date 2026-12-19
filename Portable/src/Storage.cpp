@@ -1816,10 +1816,6 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
                 option("nandrw", (d->state / "nand").string());
             option("gid-blobs", (d->base / "gid-blobs.bin").string());
             option("wifi", "on");
-        } else if (board == "n81ap") {
-            // iPod touch 4G uses the A4 integrated Wi-Fi device. Keep it explicitly enabled
-            // in the runtime machine config; its guest-facing wifi0 NIC needs a SLIRP backend below.
-            option("wifi", "on");
         } else if (s5l8900) {
             option("bootrom", c->bootrom_path);
             option("iboot", (d->base / "iBoot.bin").string());
@@ -1832,6 +1828,10 @@ lt_status lt_device_boot_argv(lt_device *d, const lt_boot_config *c, int *argc, 
                 option("iboot", (d->base / "iBoot.bin").string());
                 option("gid-blobs", (d->base / "gid-blobs.bin").string());
             }
+            // N81 is an A4 KBoot board too; enable its on-board Wi-Fi without
+            // bypassing the shared KBoot, NAND-overlay and identity setup above.
+            if (board == "n81ap")
+                option("wifi", "on");
             option("nand-overlay", (d->state / "nand").string());
             if (lt::fs::exists(d->base / "identity.json")) {
                 auto identity = lt::parse(lt::read_file(d->base / "identity.json"));

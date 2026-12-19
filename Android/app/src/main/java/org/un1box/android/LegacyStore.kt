@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -69,6 +70,28 @@ object LegacyStore {
     private const val USER_AGENT = "Un1boxAndroid/0.1 (+https://github.com/KlugKlugTG/Un1box)"
     private const val JSON_LIMIT = 8 shl 20
     private const val DOWNLOAD_LIMIT = 2L shl 30
+
+    /** Android does not expose the Java 9 stream read method on every supported runtime. */
+    private fun InputStream.readUpTo(limit: Int): ByteArray {
+        require(limit >= 0)
+        val output = ByteArrayOutputStream(minOf(limit, 8192))
+        val buffer = ByteArray(8192)
+        var remaining = limit
+        while (remaining > 0) {
+            val count = read(buffer, 0, minOf(buffer.size, remaining))
+            if (count < 0) break
+            if (count == 0) {
+                val single = read()
+                if (single < 0) break
+                output.write(single)
+                remaining--
+            } else {
+                output.write(buffer, 0, count)
+                remaining -= count
+            }
+        }
+        return output.toByteArray()
+    }
     /** Archived copies whose executable is cut short (no device can load it), each with an intact copy of the same version. */
     private val BROKEN = mapOf(59853 to 179589)   // Fruit Ninja 1.7.4: the search row's copy
     /** The copy to select first for a search row that names [ipaId]. */
@@ -115,7 +138,7 @@ object LegacyStore {
         }
         if (connection.url.protocol != "https") { connection.disconnect(); throw StoreError("The catalog redirected to an insecure address.") }
         if (code != 200) {
-            val body = connection.errorStream?.use { it.readNBytes(4096) }?.decodeToString() ?: ""
+            val body = connection.errorStream?.use { it.readUpTo(4096) }?.decodeToString() ?: ""
             connection.disconnect()
             throw StoreError(when {
                 code == 400 && "device must be one of" in body -> "Legacy Store does not support this device yet."
@@ -140,7 +163,7 @@ object LegacyStore {
     private fun fetch(url: String, cached: Boolean): JSONObject {
         if (cached) responses.get(url)?.let { (time, value) -> if (System.currentTimeMillis() - time < CACHE_MS) return value }
         val connection = open(url)
-        val body = try { connection.inputStream.use { it.readNBytes(JSON_LIMIT + 1) } } finally { connection.disconnect() }
+        val body = try { connection.inputStream.use { it.readUpTo(JSON_LIMIT + 1) } } finally { connection.disconnect() }
         if (body.size > JSON_LIMIT) throw StoreError("The catalog response exceeds the size limit.")
         val value = try { JSONObject(body.decodeToString()) } catch (_: org.json.JSONException) { throw StoreError("Legacy Store sent an unreadable response.") }
         if (cached) responses.put(url, System.currentTimeMillis() to value)
@@ -380,7 +403,7 @@ object LegacyStore {
         screens.get(url)?.let { return it }
         return runCatching {
             val connection = open(url)
-            val bytes = try { connection.inputStream.use { it.readNBytes(JSON_LIMIT) } } finally { connection.disconnect() }
+            val bytes = try { connection.inputStream.use { it.readUpTo(JSON_LIMIT) } } finally { connection.disconnect() }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
             val options = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((bounds.outWidth / 400).coerceAtLeast(1)) }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)

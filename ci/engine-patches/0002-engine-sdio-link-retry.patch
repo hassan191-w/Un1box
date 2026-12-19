@@ -5,7 +5,7 @@ Subject: [PATCH] engine: SDIO/fullmac link retry watchdog
 
 ---
  hw/arm/bcm_fullmac.c         | 54 ++++++++++++++++++++++++++++++++++++
- hw/arm/ipod_touch_sdio.c     |  6 +++++-
+ hw/arm/ipod_touch_sdio.c     |  5 +++++-
  include/hw/net/bcm_fullmac.h |  4 +++
  3 files changed, 63 insertions(+), 1 deletion(-)
 
@@ -136,9 +136,7 @@ diff --git a/hw/arm/ipod_touch_sdio.c b/hw/arm/ipod_touch_sdio.c
 index 5c4deb04ac..545331190a 100644
 --- a/hw/arm/ipod_touch_sdio.c
 +++ b/hw/arm/ipod_touch_sdio.c
-@@ -960,2 +960,2 @@ static void ipod_touch_sdio_init(Object *obj)
-     bcm_fullmac_init(&s->fullmac, sdio_fullmac_send,
-                      sdio_fullmac_can_receive, s);
+
 @@ -1140,7 +1140,7 @@ static const VMStateDescription vmstate_sdio_escan = {
  
  static const VMStateDescription vmstate_ipod_touch_sdio = {

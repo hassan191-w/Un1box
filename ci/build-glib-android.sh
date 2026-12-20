@@ -13,9 +13,26 @@ MESON="${MESON:-$ROOT/meson/bin/meson}"
 JOBS="${LT_JOBS:-4}"
 GLIB_COMMIT="41eca60845d3fc309af361f5e7f801ba339099aa"
 
+# Inspect an ELF object inside the archive; llvm-readelf -h is not a reliable
+# way to validate an ar container directly.
+is_android_arm64_archive() {
+  local archive="$1" member tmp status
+  member="$("$TOOLS/llvm-ar" t "$archive" | head -n 1)"
+  [ -n "$member" ] || return 1
+  tmp="$(mktemp -d)"
+  "$TOOLS/llvm-ar" p "$archive" "$member" > "$tmp/member.o"
+  if "$TOOLS/llvm-readelf" -h "$tmp/member.o" | grep -q 'AArch64'; then
+    status=0
+  else
+    status=1
+  fi
+  rm -rf "$tmp"
+  return "$status"
+}
+
 mkdir -p "$PREFIX/lib/pkgconfig" "$PREFIX/include"
 if [ -s "$PREFIX/lib/libglib-2.0.a" ] && [ -s "$PREFIX/lib/pkgconfig/glib-2.0.pc" ]; then
-  if "$TOOLS/llvm-readelf" -h "$PREFIX/lib/libglib-2.0.a" | grep -q 'AArch64'; then
+  if is_android_arm64_archive "$PREFIX/lib/libglib-2.0.a"; then
     echo "Verified cached Android ARM64 GLib"
     exit 0
   fi
@@ -109,7 +126,7 @@ unset PKG_CONFIG_PATH || true
 ninja -C "$BUILD" -j"$JOBS" install
 test -s "$PREFIX/lib/libglib-2.0.a"
 test -s "$PREFIX/lib/pkgconfig/glib-2.0.pc"
-"$TOOLS/llvm-readelf" -h "$PREFIX/lib/libglib-2.0.a" | grep -q 'AArch64'
+is_android_arm64_archive "$PREFIX/lib/libglib-2.0.a"
 echo "Installed GLib 2.84.4 for Android ARM64:"
 PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig" pkg-config --modversion glib-2.0
 PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig" pkg-config --cflags --libs glib-2.0

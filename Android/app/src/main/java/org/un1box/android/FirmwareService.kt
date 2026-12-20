@@ -29,6 +29,7 @@ class FirmwareService : Service() {
     @Volatile private var process: java.lang.Process? = null
     /** The IPSW isn't the version's own and the user chose "Use anyway": firmwarekit's `--unchecked-ipsw`. */
     @Volatile private var unchecked = false
+    @Volatile private var skipSetup = false
     /** This preparation's log (docs/LOGS.md): firmwarekit's stderr, its one-shot boots and their serial logs. */
     private var log: Logs.Writer? = null
 
@@ -37,7 +38,7 @@ class FirmwareService : Service() {
             File(applicationInfo.nativeLibraryDir, "libfirmwarekit.so").canExecute() &&
                 FirmwareCatalog.load(this@FirmwareService).any { it.id == firmwareId }
         override fun start(firmwareId: String, ipswPath: String, trustedToolsRoot: String, bootromPath: String,
-                           uncheckedIpsw: Boolean): Bundle {
+                           uncheckedIpsw: Boolean, skipSetup: Boolean): Bundle {
             check(consumed.compareAndSet(false, true)) { "A fresh firmware worker is required" }
             foreground(PREPARING)
             currentFirmwareId = firmwareId
@@ -47,6 +48,7 @@ class FirmwareService : Service() {
             destination = File(parent, "job-$job").absolutePath
             note("preparing")
             unchecked = uncheckedIpsw
+            this@FirmwareService.skipSetup = skipSetup
             Thread({ prepare(firmwareId, ipswPath, File(trustedToolsRoot), bootromPath) }, "firmwarekit").start()
             return status()
         }
@@ -98,6 +100,7 @@ class FirmwareService : Service() {
             run(libs, listOf("create", "--catalog", catalog.path, "--id", firmwareId, "--ipsw", ipsw, "--out", out.path,
                 "--guest-tools", tools.path, "--cache", cache.path,
                 "--language", Locale.getDefault().toLanguageTag()) +
+                (if (skipSetup) listOf("--skip-setup") else emptyList()) +
                 // the iPod touch 2G's keybag boot (iOS 4) runs its SecureROM, which no IPSW carries
                 (if (bootrom.isNotEmpty()) listOf("--bootrom", bootrom) else emptyList()) +
                 // the user chose "Use anyway" for an IPSW that isn't this version's own

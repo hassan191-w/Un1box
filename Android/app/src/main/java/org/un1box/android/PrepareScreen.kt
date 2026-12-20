@@ -50,6 +50,8 @@ internal class PrepareState {
     var ipswFor by mutableStateOf("")
     /** [ipswPath] isn't the version's own IPSW; the user chose "Use anyway". */
     var ipswUnchecked by mutableStateOf(false)
+    /** Whether to pre-mark Setup Assistant as completed when preparing iOS 5 or later. */
+    var skipSetup by mutableStateOf(false)
     /** A chosen file waiting for the user's answer (Use anyway, switch version, Cancel). */
     var ipswCheck by mutableStateOf<IpswCheck?>(null)
     /** Copying and checking an IPSW the user chose; empty when idle. */
@@ -368,6 +370,22 @@ private fun ColumnScope.FilesStep(state: PrepareState, busy: Boolean, onChooseIp
             state.romReady -> {}
             state.romChecking -> LinearProgressIndicator(Modifier.padding(top = 8.dp).fillMaxWidth())
             state.romError.isNotEmpty() -> Text(state.romError, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if ((firmware.version.substringBefore(".").toIntOrNull() ?: 0) >= 5) {
+        Spacer(Modifier.height(10.dp))
+        Text("Setup Assistant", style = MaterialTheme.typography.titleSmall)
+        Text("Choose whether iOS should show its first-run setup when it boots.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { state.skipSetup = false }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = !state.skipSetup, onClick = { state.skipSetup = false }, enabled = !busy)
+            Text("No Skip Setup", style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { state.skipSetup = true }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = state.skipSetup, onClick = { state.skipSetup = true }, enabled = !busy)
+            Text("Skip Setup", style = MaterialTheme.typography.bodyMedium)
         }
     }
     Spacer(Modifier.height(12.dp))

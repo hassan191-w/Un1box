@@ -21,7 +21,7 @@ public:
     // Render only. Swap is separate so the caller can retain its frame pacing.
     bool render(ANativeWindow *window, uint64_t generation,
                 const uint8_t *pixels, uint32_t width, uint32_t height,
-                uint32_t stride, int &outWidth, int &outHeight) {
+                uint32_t stride, bool nearest, int &outWidth, int &outHeight) {
         if (!window || !pixels || !width || !height || stride < width * 4) return false;
         if (window_ != window || generation_ != generation) {
             detachSurface();
@@ -86,6 +86,9 @@ public:
         textureIndex_ = (textureIndex_ + 1) % kTextureCount;
         GLuint texture = textures_[textureIndex_];
         glBindTexture(GL_TEXTURE_2D, texture);
+        const GLint filter = nearest ? GL_NEAREST : GL_LINEAR;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
         if (textureWidths_[textureIndex_] != static_cast<GLsizei>(width) ||
             textureHeights_[textureIndex_] != static_cast<GLsizei>(height)) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width),

@@ -106,3 +106,10 @@ and [native failed map-load branch](https://android.googlesource.com/platform/fr
 The hidden PID overload's boolean result is not used. A positive-only live-worker
 PSS check avoids interpreting an unfilled result as a successful zero measurement;
 it does not diagnose the cause of an unavailable read.
+
+
+## Android GPU frame presenter
+
+The Android SurfaceView presenter uses EGL + OpenGL ES 2.0 on its dedicated presentation thread. Guest BGRA frames are uploaded as textures; the fragment shader performs channel swizzling and the GPU scales the image into the SurfaceView. The default Smooth mode uses linear filtering, while Sharp keeps nearest-neighbour filtering. `LT_PRESENT_SCALE=cpu` deliberately bypasses EGL and retains the original CPU presenter for A/B comparisons. If EGL initialization, drawing, or buffer swapping fails, the presenter falls back to the CPU path for that surface generation.
+
+The EGL swap interval is zero because the existing `FramePacer` already aligns posts with Choreographer display vsync; enabling a blocking EGL interval as well would introduce a second wait. Three rotating textures reduce the chance of updating a texture still being sampled by the GPU. At runtime, check logcat for `Un1boxGPU: EGL presenter active` and the reported GL vendor/renderer. The build succeeding does not prove that the device GPU is active; verify that log on the target phone.

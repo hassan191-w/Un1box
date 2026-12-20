@@ -581,9 +581,11 @@ void present() {
             int lock_code=-1,post_code=0;
             bool valid_buffer=false;
             bool gpu_drawn=false;
-            if(gpu_failed_generation!=snapshot->generation()) {
+            // ScaleCpu remains an intentional CPU-only A/B path. ScaleSharp
+            // keeps nearest-neighbour sampling; Smooth uses the GPU's linear filter.
+            if(scale!=ScaleCpu && gpu_failed_generation!=snapshot->generation()) {
                 gpu_drawn=gpu_presenter.render(target_window,snapshot->generation(),shown_pixels,
-                    shown.width,shown.height,shown.stride,target.width,target.height);
+                    shown.width,shown.height,shown.stride,scale==ScaleSharp,target.width,target.height);
                 if(!gpu_drawn) gpu_failed_generation=snapshot->generation();
             }
             if(gpu_drawn) {

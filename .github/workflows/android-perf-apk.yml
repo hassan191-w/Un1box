@@ -715,7 +715,8 @@ jobs:
               qemu-ios/subprojects/packagefiles/libslirp-set-restricted.patch \
               qemu-ios/subprojects/packagefiles/libslirp-windows.patch \
               qemu-ios/subprojects/packagefiles/libslirp-restricted-dns.patch \
-              qemu-ios/subprojects/packagefiles/libslirp-unix-hup.patch
+              qemu-ios/subprojects/packagefiles/libslirp-unix-hup.patch \
+              ci/build-glib-android.sh
           } | sha256sum | cut -c1-24 )
           engine=$( {
             toolchain
@@ -959,6 +960,15 @@ jobs:
           # workspace path, so renaming the repository is enough to stale it.
           # Retry once from an empty tree.
           deps || { rm -rf ci/deps ci/crypto; deps; }
+
+      # libslirp requires GLib. Build the pinned GLib source for Android ARM64
+      # into the same dependency prefix before Meson configures libslirp. The build
+      # script is part of the dependency fingerprint above, so old prefixes cannot
+      # be restored after this dependency recipe changes.
+      - name: Build GLib for Android ARM64
+        run: |
+          chmod +x ci/build-glib-android.sh
+          ci/build-glib-android.sh
 
       # The guest's only network backend is slirp, and the engine's
       # --without-default-features resolves that option's "auto" to disabled: -netdev user

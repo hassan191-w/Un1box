@@ -41,7 +41,9 @@ public:
                 detachSurface();
                 return false;
             }
-            eglSwapInterval(display_, 1);
+            // FramePacer in un1box_jni.cpp schedules posts just after display vsync.
+            // A blocking EGL swap interval here would wait for a second vsync.
+            eglSwapInterval(display_, 0);
             EGLint sw = 0, sh = 0;
             if (eglQuerySurface(display_, surface_, EGL_WIDTH, &sw) != EGL_TRUE ||
                 eglQuerySurface(display_, surface_, EGL_HEIGHT, &sh) != EGL_TRUE ||
@@ -63,8 +65,7 @@ public:
                 vendor ? vendor : "?", renderer ? renderer : "?",
                 version ? version : "?", surfaceWidth_, surfaceHeight_);
         } else if (eglMakeCurrent(display_, surface_, surface_, context_) != EGL_TRUE) {
-            logEgl("eglMakeCurrent frame");
-            detachSurface();
+            recoverEglFailure("eglMakeCurrent frame");
             return false;
         }
 
@@ -79,13 +80,17 @@ public:
             upload_ = packed_.data();
         }
 
-        glBindTexture(GL_TEXTURE_2D, texture_);
-        if (textureWidth_ != static_cast<GLsizei>(width) ||
-            textureHeight_ != static_cast<GLsizei>(height)) {
+        // Rotate through three textures. This avoids overwriting the texture the GPU
+        // may still be sampling from the previous frame.
+        textureIndex_ = (textureIndex_ + 1) % kTextureCount;
+        GLuint texture = textures_[textureIndex_];
+        glBindTexture(GL_TEXTURE_2D, texture);
+        if (textureWidths_[textureIndex_] != static_cast<GLsizei>(width) ||
+            textureHeights_[textureIndex_] != static_cast<GLsizei>(height)) {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width),
                          static_cast<GLsizei>(height), 0, GL_RGBA, GL_UNSIGNED_BYTE, upload_);
-            textureWidth_ = static_cast<GLsizei>(width);
-            textureHeight_ = static_cast<GLsizei>(height);
+            textureWidths_[textureIndex_] = static_cast<GLsizei>(width);
+            textureHeights_[textureIndex_] = static_cast<GLsizei>(height);
         } else {
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei>(width),
                             static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, upload_);
@@ -108,7 +113,7 @@ public:
         glViewport(vx, vy, vw, vh);
         glUseProgram(program_);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture_);
+        glBindTexture(GL_TEXTURE_2D, texture);
         glUniform1i(textureUniform_, 0);
         glEnableVertexAttribArray(positionAttr_);
         glEnableVertexAttribArray(texcoordAttr_);
@@ -130,8 +135,7 @@ public:
     bool swapBuffers() {
         if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return false;
         if (eglSwapBuffers(display_, surface_) == EGL_TRUE) return true;
-        logEgl("eglSwapBuffers");
-        detachSurface();
+        recoverEglFailure("eglSwapBuffers");
         return false;
     }
 
@@ -139,10 +143,13 @@ public:
         if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE &&
             context_ != EGL_NO_CONTEXT &&
             eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE) {
-            if (texture_) glDeleteTextures(1, &texture_);
+            glDeleteTextures(kTextureCount, textures_);
             if (program_) glDeleteProgram(program_);
         }
-        texture_ = 0;
+        std::fill(std::begin(textures_), std::end(textures_), 0);
+        std::fill(std::begin(textureWidths_), std::end(textureWidths_), 0);
+        std::fill(std::begin(textureHeights_), std::end(textureHeights_), 0);
+        textureIndex_ = 0;
         program_ = 0;
         if (display_ != EGL_NO_DISPLAY) {
             eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -153,7 +160,6 @@ public:
         window_ = nullptr;
         generation_ = 0;
         surfaceWidth_ = surfaceHeight_ = 0;
-        textureWidth_ = textureHeight_ = 0;
         positionAttr_ = texcoordAttr_ = textureUniform_ = -1;
     }
 
@@ -182,15 +188,25 @@ private:
     ANativeWindow *window_ = nullptr;
     uint64_t generation_ = 0;
     int surfaceWidth_ = 0, surfaceHeight_ = 0;
-    GLuint texture_ = 0, program_ = 0;
-    GLsizei textureWidth_ = 0, textureHeight_ = 0;
+    static constexpr size_t kTextureCount = 3;
+    GLuint textures_[kTextureCount]{};
+    GLsizei textureWidths_[kTextureCount]{}, textureHeights_[kTextureCount]{};
+    size_t textureIndex_ = 0;
+    GLuint program_ = 0;
     GLint positionAttr_ = -1, texcoordAttr_ = -1, textureUniform_ = -1;
     const uint8_t *upload_ = nullptr;
     std::vector<uint8_t> packed_;
 
-    static void logEgl(const char *where) {
+    static void logEglError(const char *where, EGLint error) {
         __android_log_print(ANDROID_LOG_WARN, "Un1boxGPU", "%s failed: EGL error=0x%x",
-                            where, eglGetError());
+                            where, error);
+    }
+    static void logEgl(const char *where) { logEglError(where, eglGetError()); }
+    void recoverEglFailure(const char *where) {
+        const EGLint error = eglGetError();
+        logEglError(where, error);
+        if (error == EGL_CONTEXT_LOST) shutdown();
+        else detachSurface();
     }
 
     bool initializeDisplay() {
@@ -198,6 +214,7 @@ private:
         display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
         if (display_ == EGL_NO_DISPLAY || eglInitialize(display_, nullptr, nullptr) != EGL_TRUE) {
             logEgl("eglInitialize");
+            if (display_ != EGL_NO_DISPLAY) eglTerminate(display_);
             display_ = EGL_NO_DISPLAY;
             return false;
         }
@@ -277,12 +294,15 @@ private:
         positionAttr_ = glGetAttribLocation(program_, "aPosition");
         texcoordAttr_ = glGetAttribLocation(program_, "aTexCoord");
         textureUniform_ = glGetUniformLocation(program_, "uTexture");
-        glGenTextures(1, &texture_);
-        glBindTexture(GL_TEXTURE_2D, texture_);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        return texture_ != 0 && positionAttr_ >= 0 && texcoordAttr_ >= 0 && textureUniform_ >= 0;
+        glGenTextures(kTextureCount, textures_);
+        for (GLuint texture : textures_) {
+            if (!texture) return false;
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        return positionAttr_ >= 0 && texcoordAttr_ >= 0 && textureUniform_ >= 0;
     }
 };

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -143,7 +144,7 @@ public:
         if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE &&
             context_ != EGL_NO_CONTEXT &&
             eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE) {
-            glDeleteTextures(kTextureCount, textures_);
+            glDeleteTextures(static_cast<GLsizei>(kTextureCount), textures_);
             if (program_) glDeleteProgram(program_);
         }
         std::fill(std::begin(textures_), std::end(textures_), 0);
@@ -294,7 +295,7 @@ private:
         positionAttr_ = glGetAttribLocation(program_, "aPosition");
         texcoordAttr_ = glGetAttribLocation(program_, "aTexCoord");
         textureUniform_ = glGetUniformLocation(program_, "uTexture");
-        glGenTextures(kTextureCount, textures_);
+        glGenTextures(static_cast<GLsizei>(kTextureCount), textures_);
         for (GLuint texture : textures_) {
             if (!texture) return false;
             glBindTexture(GL_TEXTURE_2D, texture);

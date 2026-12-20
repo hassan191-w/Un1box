@@ -34,7 +34,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
     target_compile_options(un1box_jni PRIVATE "${LT_ANDROID_DEBUG_OPTIMIZATION}")
 endif()
 target_include_directories(un1box_jni PRIVATE "${LT_PORTABLE_DIR}/include")
-target_link_libraries(un1box_jni PRIVATE lighttouch_runtime android log jnigraphics)
+target_link_libraries(un1box_jni PRIVATE lighttouch_runtime android log jnigraphics EGL GLESv2)
 target_link_options(un1box_jni PRIVATE "-Wl,-z,max-page-size=16384")
 # -DLT_ANGLE_PROVIDER=ON comes from the Gradle build when it was given the ANGLE
 # provider properties, whatever the variant: the selection route exists exactly in

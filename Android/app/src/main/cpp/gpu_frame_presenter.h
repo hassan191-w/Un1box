@@ -136,6 +136,14 @@ public:
     }
 
     void detachSurface() {
+        if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE &&
+            context_ != EGL_NO_CONTEXT &&
+            eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE) {
+            if (texture_) glDeleteTextures(1, &texture_);
+            if (program_) glDeleteProgram(program_);
+        }
+        texture_ = 0;
+        program_ = 0;
         if (display_ != EGL_NO_DISPLAY) {
             eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
@@ -146,8 +154,6 @@ public:
         generation_ = 0;
         surfaceWidth_ = surfaceHeight_ = 0;
         textureWidth_ = textureHeight_ = 0;
-        if (texture_) { glDeleteTextures(1, &texture_); texture_ = 0; }
-        if (program_) { glDeleteProgram(program_); program_ = 0; }
         positionAttr_ = texcoordAttr_ = textureUniform_ = -1;
     }
 
@@ -199,6 +205,7 @@ private:
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+            EGL_NATIVE_VISUAL_ID, WINDOW_FORMAT_RGBA_8888,
             EGL_NONE
         };
         EGLint count = 0;

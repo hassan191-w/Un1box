@@ -581,6 +581,7 @@ void present() {
             if(gpu_failed_generation!=snapshot->generation()) {
                 gpu_drawn=gpu_presenter.render(target_window,snapshot->generation(),shown_pixels,
                     shown.width,shown.height,shown.stride,target.width,target.height);
+                if(!gpu_drawn) gpu_failed_generation=snapshot->generation();
             }
             if(gpu_drawn) {
                 // EGL has rendered the frame into the SurfaceView's gralloc buffer.

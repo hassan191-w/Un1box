@@ -102,11 +102,32 @@ internal fun HomeScreen(host: GuestHost, guestSurface: @Composable (Modifier) ->
 @Composable
 private fun HomeTopBar(host: GuestHost) {
     val device = host.selected
+    var bootMenuExpanded by remember { mutableStateOf(false) }
     Ios6NavBar(
         title = device?.name ?: "No device",
         subtitle = device?.subtitle ?: statusLabel(host.status),
         start = {
-            Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Ios6BarButton(icon = LtIcons.Phone, label = "Devices", onClick = { host.openDevices() }, tag = "device_selector")
+                Ios6BarButton(icon = LtIcons.Puzzle, label = "Jailbreak", onClick = host::openPreparation, tag = "open_jailbreak")
+                if (device?.board == "n72ap") {
+                    Box {
+                        Ios6BarButton(icon = LtIcons.Code, label = "Boot modes", onClick = { bootMenuExpanded = true }, tag = "boot_modes")
+                        DropdownMenu(expanded = bootMenuExpanded, onDismissRequest = { bootMenuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Enter Recovery (iOS 3.1.3)") },
+                                onClick = { bootMenuExpanded = false; host.bootMode("recovery") },
+                                modifier = Modifier.testTag("boot_recovery")
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Enter DFU") },
+                                onClick = { bootMenuExpanded = false; host.bootMode("dfu") },
+                                modifier = Modifier.testTag("boot_dfu")
+                            )
+                        }
+                    }
+                }
+            }
         },
         end = { StatusPill(host.status) })
 }
@@ -134,7 +155,7 @@ private fun DeviceStage(host: GuestHost, screen: @Composable (Modifier) -> Unit)
             center = Offset(size.width / 2f, size.height * 0.94f), radius = size.width * 0.34f),
             topLeft = Offset(size.width * 0.16f, size.height * 0.88f), size = androidx.compose.ui.geometry.Size(size.width * 0.68f, size.height * 0.10f))
     }, contentAlignment = Alignment.Center) {
-        DeviceFrame(DeviceSkin.forBoard(host.selected?.board), enabled = host.running, button = host::button,
+        DeviceFrame(DeviceSkin.forBoard(host.selected?.board), enabled = host.sessionOwned, button = host::button,
             screen = screen, modifier = Modifier.fillMaxSize(), haptics = host.settings.haptics,
             pixels = screenPixels(host.selected?.board).takeIf { host.settings.scaling == ScreenScaling.PIXEL_PERFECT },
             multiple = host.settings.integerScale, realPxPerMm = host.settings.realPxPerMm(host.selected?.board))

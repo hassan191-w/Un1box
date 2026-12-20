@@ -122,6 +122,15 @@ pub(crate) fn file_record(c: &Context, name: &str) -> Result<Value> {
     Ok(json!({"path": name, "sha256": files::sha256_file(&c.file(name))?}))
 }
 
+/// Optional boot-stage assets are recorded when the IPSW supplied a decryptable component.
+fn optional_file_record(c: &Context, name: &str) -> Result<Value> {
+    if c.file(name).is_file() {
+        file_record(c, name)
+    } else {
+        Ok(Value::Null)
+    }
+}
+
 pub(crate) fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() {
         return None;
@@ -434,7 +443,7 @@ impl N72Board {
         let mut modes = Vec::new();
         if opt("jailbreak") == Some(true) {
             let bootstrap = c.cydia.clone().ok_or_else(|| crate::internal!("jailbreak: no Cydia bootstrap"))?;
-            let jb = crate::cydia::install_jailbreak(ed, &bootstrap, tools)?;
+            let jb = crate::cydia::install_jailbreak(ed, &bootstrap, tools, false)?;
             report.insert("afc2".into(), json!(jb.afc2));
             report.insert("cydia".into(), json!(jb.cydia));
             modes = jb.modes;
@@ -535,17 +544,14 @@ impl Board for N72Board {
     fn shipped(&self) -> Vec<String> {
         let mut v = vec!["nor.bin".to_string(), "gid-blobs.bin".to_string()];
         if self.major >= 3 {
-            v.push("iBoot.bin".into());
+            v.extend(["iBoot.bin".into(), "iBSS.bin".into(), "iBEC.bin".into()]);
         }
         v
     }
 
     fn check(&mut self, c: &mut Context) -> Result<()> {
-        // Cydia's first boot installs Substrate, whose launchd hook (cynject from /etc/launchd.conf) then hangs
-        // launchctl on every later boot of this machine (docs/TODO.md): no jailbreak on the 2G until that is solved.
-        if self.recipe.option("jailbreak") == Some(true) {
-            return Err(crate::unsupported!("{}: no jailbreak on the iPod touch 2G yet", c.e().id));
-        }
+        // The 2G uses the Cydia + AFC2 bootstrap without MobileSubstrate. Substrate's
+        // cynject launchd hook hangs launchctl on later boots of this machine.
         self.bootrom = bootrom_path(c.o.bootrom.as_deref(), &c.o.helper_path);
         if self.data_protection {
             if self.bootrom.is_none() {
@@ -649,6 +655,23 @@ impl Board for N72Board {
         std::fs::write(c.file("gid-blobs.bin"), blobs)?;
         if major >= 3 {
             std::fs::write(c.file("iBoot.bin"), &iboot)?;
+            // Keep the decrypted early-boot stages beside iBoot. Recovery/DFU wiring in
+            // the engine consumes these as separate assets; normal boot remains unchanged.
+            for name in ["iBSS.bin", "iBEC.bin"] {
+                let source = c.dec_file(name)?;
+                if source.is_file() {
+                    std::fs::copy(&source, c.file(name))?;
+                    self.derived.insert(
+                        format!("{}_available", name.trim_end_matches(".bin").to_ascii_lowercase()),
+                        json!(true),
+                    );
+                } else {
+                    self.derived.insert(
+                        format!("{}_available", name.trim_end_matches(".bin").to_ascii_lowercase()),
+                        json!(false),
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -744,11 +767,18 @@ impl Board for N72Board {
         machine.insert("bt-mac".into(), json!(bt));
         machine.insert("ecid".into(), json!(ecid));
         Ok(json!({
-            "inputs": {"kernelcache": self.kc_member, "iboot": "iBoot.bin", "all_flash": self.prefix},
+            "inputs": {
+                "kernelcache": self.kc_member, "iboot": "iBoot.bin",
+                "ibss": if self.major >= 3 { "iBSS.bin" } else { "" },
+                "ibec": if self.major >= 3 { "iBEC.bin" } else { "" },
+                "all_flash": self.prefix
+            },
             "outputs": {
                 "nand": {"pages": c.nand_hashes.len()},
                 "nor": file_record(c, "nor.bin")?,
                 "iboot": if self.major >= 3 { file_record(c, "iBoot.bin")? } else { Value::Null },
+                "ibss": if self.major >= 3 { optional_file_record(c, "iBSS.bin")? } else { Value::Null },
+                "ibec": if self.major >= 3 { optional_file_record(c, "iBEC.bin")? } else { Value::Null },
                 "gid_blobs": file_record(c, "gid-blobs.bin")?,
             },
             "derived": Value::Object(self.derived.clone()),

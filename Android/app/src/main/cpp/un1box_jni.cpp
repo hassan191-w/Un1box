@@ -38,6 +38,7 @@
 #include "performance_hint.h"
 #include "cpu_affinity.h"
 #include "profile_writer.h"
+#include "gpu_frame_presenter.h"
 #include <memory>
 
 namespace {
@@ -396,6 +397,8 @@ void duplicate_row_2x(uint32_t *dst,const uint32_t *src,int src_width) {
 }
 void present() {
     request_display_priority();
+    GpuFramePresenter gpu_presenter; // EGL/GLES resources stay on the presenter thread.
+    uint64_t gpu_failed_generation = 0;
     uint64_t configured_generation = 0;
     int configured_scale=-1;
     uint32_t configured_width=0,configured_height=0;
@@ -538,6 +541,10 @@ void present() {
             covered.reset();
         }
         if (visible) withdrawn_generation=0;
+        // Retain the EGL surface between frames; detach only when the Android surface is
+        // hidden, removed, or its generation has changed (not merely when no new frame arrived).
+        if (!has_window || !visible || configured_generation != phase_generation)
+            gpu_presenter.detachSurface();
         if (snapshot) {
             ANativeWindow *target_window=snapshot->get();
             int geometry_code=0, geometry_width=0, geometry_height=0, geometry_format=0;
@@ -546,6 +553,7 @@ void present() {
                 shown.width!=configured_width || shown.height!=configured_height;
             if(configure) {
                 present_stage(PresentPhase::Configure,phase_generation,phase_epoch);
+                gpu_presenter.detachSurface(); // Buffer geometry changes require a fresh EGL window surface.
                 // Only this presenter configures or draws the window. Binder
                 // setters only exchange the owning reference under guard.
                 // Reset first: buffer dimensions persist on the Surface across
@@ -569,76 +577,28 @@ void present() {
             ANativeWindow_Buffer target{};
             present_stage(PresentPhase::WindowLock,phase_generation,phase_epoch);
             const uint64_t lock_begin=monotonic_ns();
-            const int lock_code=ANativeWindow_lock(target_window,&target,nullptr);
-            const uint64_t lock_end=monotonic_ns();
-            uint64_t scale_end=lock_end,post_begin=lock_end,post_end=lock_end;
-            int post_code=0;
+            uint64_t lock_end=lock_begin,scale_end=lock_begin,post_begin=lock_begin,post_end=lock_begin;
+            int lock_code=-1,post_code=0;
             bool valid_buffer=false;
-            if(lock_code==0) {
-                WindowPost post(target_window);
-                valid_buffer=target.bits && target.width>0 && target.height>0 && target.stride>=target.width &&
-                    (target.format==WINDOW_FORMAT_RGBA_8888 || target.format==WINDOW_FORMAT_RGBX_8888);
-                if(valid_buffer) {
-                    present_stage(PresentPhase::Scale,phase_generation,phase_epoch);
-                    const auto view=viewport(target.width,target.height,shown);
-                    // This thread is the sole pixels/frame writer and only
-                    // grows storage in its next guarded iteration. Capture reads under guard. Those concurrent
-                    // reads are safe; the next write waits until this iteration
-                    // and any guarded capture have finished. No runtime escapes.
-                    // Nearest-neighbour upscale, same mapping as a per-pixel
-                    // divide: the source column of each target column is
-                    // computed once per frame, each source row is converted
-                    // once, and repeated target rows are copies of it. A
-                    // 320x480 guest on a 1080x2400 panel used to cost two
-                    // integer divides per target pixel, ~2.6M per frame.
-                    // The window buffer is the guest's own size here whenever the scale is the
-                    // default (guest-sized geometry): every row is converted straight across via
-                    // NEON, even when gralloc pads target.stride wider than target.width.
-                    if(int(shown.width)==target.width && int(shown.height)==target.height) {
-                        for(int y=0;y<target.height;++y)
-                            convert_row_rgba(static_cast<uint32_t *>(target.bits)+size_t(y)*target.stride,
-                                             shown_pixels+size_t(y)*shown.stride,target.width);
-                    } else {
-                        static thread_local std::vector<uint32_t> columns;
-                        static thread_local std::vector<uint32_t> converted_row;
-                        const int x0=std::max(int(view.left),0);
-                        int x1=x0;
-                        while(x1<view.left+view.width && x1<target.width)++x1;
-                        const bool exact_2x=x0==0 && x1==target.width && target.width==int(shown.width)*2;
-                        if(!exact_2x) {
-                            columns.resize(size_t(std::max(x1-x0,0)));
-                            for(int x=x0;x<x1;++x)
-                                columns[x-x0]=std::min(uint32_t((x-view.left)*shown.width/view.width),shown.width-1);
-                        }
-                        converted_row.resize(shown.width);
-                        const uint32_t *previous=nullptr;
-                        uint32_t previous_sy=UINT32_MAX;
-                        for(int y=0;y<target.height;++y) {
-                            auto *row=static_cast<uint32_t *>(target.bits)+size_t(y)*target.stride;
-                            if(y<view.top || y>=view.top+view.height) {
-                                std::fill(row,row+target.width,0xff000000u);
-                                continue;
-                            }
-                            uint32_t sy=std::min(uint32_t((y-view.top)*shown.height/view.height),shown.height-1);
-                            if(previous && sy==previous_sy) {
-                                memcpy(row,previous,size_t(target.width)*4);
-                                continue;
-                            }
-                            convert_row_rgba(converted_row.data(),shown_pixels+size_t(sy)*shown.stride,int(shown.width));
-                            if(exact_2x) {
-                                duplicate_row_2x(row,converted_row.data(),int(shown.width));
-                            } else {
-                                std::fill(row,row+x0,0xff000000u);
-                                std::fill(row+x1,row+target.width,0xff000000u);
-                                for(int x=x0;x<x1;++x)row[x]=converted_row[columns[x-x0]];
-                            }
-                            previous=row;previous_sy=sy;
-                        }
-                    }
-                }
-                scale_end=monotonic_ns();
+            bool gpu_drawn=false;
+            // ScaleCpu remains an intentional CPU-only A/B path. ScaleSharp
+            // keeps nearest-neighbour sampling; Smooth uses the GPU's linear filter.
+            if(scale!=ScaleCpu && gpu_failed_generation!=snapshot->generation()) {
+                gpu_drawn=gpu_presenter.render(target_window,snapshot->generation(),shown_pixels,
+                    shown.width,shown.height,shown.stride,scale==ScaleSharp,target.width,target.height);
+                if(!gpu_drawn) gpu_failed_generation=snapshot->generation();
+            }
+            if(gpu_drawn) {
+                // EGL has rendered the frame into the SurfaceView's gralloc buffer.
+                // The GLES fragment shader performs the BGRA->RGBA swizzle and GPU scaling.
+                lock_code=0;
+                target.format=WINDOW_FORMAT_RGBA_8888;
+                target.stride=target.width;
+                valid_buffer=target.width>0 && target.height>0;
+                lock_end=monotonic_ns();
+                scale_end=lock_end;
                 if(valid_buffer && frame_pacing_enabled()) {
-                    static FramePacer pacer;  // this thread only
+                    static FramePacer pacer;
                     static DisplayVsync display_vsync;
                     static const bool display_vsync_started=(display_vsync.start(),true);
                     (void)display_vsync_started;
@@ -649,12 +609,85 @@ void present() {
                         clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&until,nullptr);
                     }
                 }
-                // Exactly one post for every successful lock, including invalid
-                // layouts and a window detached while the call was in flight.
                 present_stage(PresentPhase::WindowPost,phase_generation,phase_epoch);
                 post_begin=monotonic_ns();
-                post_code=post.finish();
+                post_code=gpu_presenter.swapBuffers()?0:-1;
                 post_end=monotonic_ns();
+                if(post_code) {
+                    gpu_failed_generation=snapshot->generation();
+                    gpu_presenter.detachSurface();
+                }
+            } else {
+                // Keep the established ANativeWindow CPU path as a per-surface fallback.
+                lock_code=ANativeWindow_lock(target_window,&target,nullptr);
+                lock_end=monotonic_ns();
+                if(lock_code==0) {
+                    WindowPost post(target_window);
+                    valid_buffer=target.bits && target.width>0 && target.height>0 && target.stride>=target.width &&
+                        (target.format==WINDOW_FORMAT_RGBA_8888 || target.format==WINDOW_FORMAT_RGBX_8888);
+                    if(valid_buffer) {
+                        present_stage(PresentPhase::Scale,phase_generation,phase_epoch);
+                        const auto view=viewport(target.width,target.height,shown);
+                        if(int(shown.width)==target.width && int(shown.height)==target.height) {
+                            for(int y=0;y<target.height;++y)
+                                convert_row_rgba(static_cast<uint32_t *>(target.bits)+size_t(y)*target.stride,
+                                                 shown_pixels+size_t(y)*shown.stride,target.width);
+                        } else {
+                            static thread_local std::vector<uint32_t> columns;
+                            static thread_local std::vector<uint32_t> converted_row;
+                            const int x0=std::max(int(view.left),0);
+                            int x1=x0;
+                            while(x1<view.left+view.width && x1<target.width)++x1;
+                            const bool exact_2x=x0==0 && x1==target.width && target.width==int(shown.width)*2;
+                            if(!exact_2x) {
+                                columns.resize(size_t(std::max(x1-x0,0)));
+                                for(int x=x0;x<x1;++x)
+                                    columns[x-x0]=std::min(uint32_t((x-view.left)*shown.width/view.width),shown.width-1);
+                            }
+                            converted_row.resize(shown.width);
+                            const uint32_t *previous=nullptr;
+                            uint32_t previous_sy=UINT32_MAX;
+                            for(int y=0;y<target.height;++y) {
+                                auto *row=static_cast<uint32_t *>(target.bits)+size_t(y)*target.stride;
+                                if(y<view.top || y>=view.top+view.height) {
+                                    std::fill(row,row+target.width,0xff000000u);
+                                    continue;
+                                }
+                                uint32_t sy=std::min(uint32_t((y-view.top)*shown.height/view.height),shown.height-1);
+                                if(previous && sy==previous_sy) {
+                                    memcpy(row,previous,size_t(target.width)*4);
+                                    continue;
+                                }
+                                convert_row_rgba(converted_row.data(),shown_pixels+size_t(sy)*shown.stride,int(shown.width));
+                                if(exact_2x) {
+                                    duplicate_row_2x(row,converted_row.data(),int(shown.width));
+                                } else {
+                                    std::fill(row,row+x0,0xff000000u);
+                                    std::fill(row+x1,row+target.width,0xff000000u);
+                                    for(int x=x0;x<x1;++x)row[x]=converted_row[columns[x-x0]];
+                                }
+                                previous=row;previous_sy=sy;
+                            }
+                        }
+                    }
+                    scale_end=monotonic_ns();
+                    if(valid_buffer && frame_pacing_enabled()) {
+                        static FramePacer pacer;
+                        static DisplayVsync display_vsync;
+                        static const bool display_vsync_started=(display_vsync.start(),true);
+                        (void)display_vsync_started;
+                        const uint64_t ready=monotonic_ns();
+                        const auto [vsync,period]=display_vsync.get(ready);
+                        if(const uint64_t at=pacer.post_at(source.timestamp_ns,ready,vsync,period)) {
+                            const timespec until{time_t(at/1000000000ull),long(at%1000000000ull)};
+                            clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&until,nullptr);
+                        }
+                    }
+                    present_stage(PresentPhase::WindowPost,phase_generation,phase_epoch);
+                    post_begin=monotonic_ns();
+                    post_code=post.finish();
+                    post_end=monotonic_ns();
+                }
             }
             const auto now=monotonic_ns();
             present_stage(PresentPhase::CommitWait,phase_generation,phase_epoch);
@@ -899,7 +932,13 @@ JNI(modemStatus) jstring JNICALL Java_org_un1box_android_Native_modemStatus(JNIE
     if(!runtime||lt_runtime_modem_status(runtime,json,sizeof json,&error)!=LT_OK)return string(env,"");
     return string(env,json);
 }
-static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirty,bool headphones) {
+static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirty,bool headphones,const char *boot_mode) {
+    // This worker is single-use: keep the selected mode in this process environment
+    // for both Storage's boot-argv construction and QEMU's machine initialization.
+    if (!boot_mode || (strcmp(boot_mode,"normal") && strcmp(boot_mode,"recovery") && strcmp(boot_mode,"dfu")))
+        return string(env,"IT_BOOT_MODE must be normal, recovery or dfu");
+    if (setenv("IT_BOOT_MODE",boot_mode,1)!=0)
+        return string(env,"Cannot set the requested boot mode: "+std::string(std::strerror(errno)).substr(0,256));
     bool qmp_requested=false;
     bool touch_trace_requested=false;
     {
@@ -1013,12 +1052,19 @@ static jstring start_runtime(JNIEnv *env,jstring root,jstring id,bool allow_dirt
     return string(env,diagnostic);
 }
 
-JNI(start) jstring JNICALL Java_org_un1box_android_Native_start(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
-    // Ordinary startup must not silently admit an interrupted writable state.
-    return start_runtime(env,root,id,false,headphones);
+JNI(start) jstring JNICALL Java_org_un1box_android_Native_start(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones,jstring mode) {
+    // Ordinary and boot-mode starts use the same native path; the selected mode is
+    // passed explicitly instead of depending on a Java-side process environment change.
+    Utf boot_mode(env,mode);
+    return start_runtime(env,root,id,false,headphones,boot_mode.text.c_str());
 }
 JNI(recoverStart) jstring JNICALL Java_org_un1box_android_Native_recoverStart(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
-    return start_runtime(env,root,id,true,headphones);
+    return start_runtime(env,root,id,true,headphones,"normal");
+}
+JNI(startRecovery) jstring JNICALL Java_org_un1box_android_Native_startRecovery(JNIEnv *env,jobject,jstring root,jstring id,jboolean headphones) {
+    // A user-requested Recovery launch is an explicit cold recovery too: accept the
+    // retained writable overlay after an interrupted session, without deleting it.
+    return start_runtime(env,root,id,true,headphones,"recovery");
 }
 
 JNI(status) jobjectArray JNICALL Java_org_un1box_android_Native_status(JNIEnv *env,jobject) {

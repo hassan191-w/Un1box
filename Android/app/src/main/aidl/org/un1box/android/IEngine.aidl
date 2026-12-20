@@ -4,6 +4,8 @@ import android.os.ParcelFileDescriptor;
 import android.view.Surface;
 interface IEngine {
     Bundle start(String recordId);
+    /** Cold boot the iPod touch 2G through its physical button sequence into iBoot Recovery or BootROM DFU. */
+    Bundle startBootMode(String recordId, String mode);
     String debugArmQmp();
     String debugSelectGraphicsProvider(int choice);
     Bundle debugQmpSnapshot();

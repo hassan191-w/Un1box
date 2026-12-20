@@ -27,10 +27,10 @@ android {
         if (jailbreak) applicationIdSuffix = ".jb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
+        versionCode = 16
         // Which build is running, in Settings and in a profile: the jailbreak app id already tells them
         // apart, and this is what a person reads off the phone.
-        versionName = "0.0.15" + (if (jailbreak) "-jailbreak" else "")
+        versionName = "0.16" + (if (jailbreak) "-jailbreak" else "")
         // The launcher label, through a resource because a manifest string cannot be renamed per build:
         // two "Un1box" icons side by side would be a guess, not a choice.
         resValue("string", "app_name", if (jailbreak) "Un1box JB" else "Un1box")

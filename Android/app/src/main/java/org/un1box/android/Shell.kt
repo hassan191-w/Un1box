@@ -55,6 +55,8 @@ interface GuestHost {
     fun dismissError()
     fun start()
     fun recover()
+    /** Cold boot through the emulated iPod's Home/Power inputs: recovery or dfu. */
+    fun bootMode(mode: String)
     fun stop()
     fun forceStop()
     fun saveAndStop()

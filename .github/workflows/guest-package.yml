@@ -1,10 +1,17 @@
 name: Build iOS guest packages
 
 # This workflow builds armv6.itpack, armv7.itpack and the full guest-tools set. It does not build the Android APK or QEMU.
+# The Android perf APK workflow consumes this exact serial-49 artifact. A push touching this workflow file intentionally starts a package build without the pull-request approval gate, so the matching artifact can be produced before the APK workflow consumes it.
 # The default engine revision is pinned with the Android workflow: its patch stack
 # must be rebased before either default is advanced to a newer perf revision.
 
 on:
+  push:
+    branches: [ios-file-manager-redesign]
+    paths:
+      - .github/workflows/guest-package.yml
+      - ci/engine-patches/**
+      - tests/engine-patches/**
   pull_request:
     branches: [main]
     paths:
@@ -68,6 +75,9 @@ jobs:
           ref: ${{ env.ENGINE_REF }}
           path: qemu-ios
           fetch-depth: 1
+
+      - name: Validate the complete engine patch stack against the pinned source
+        run: python3 tests/engine-patches/run.py --engine qemu-ios
 
       - name: Restore the pinned legacy iOS SDK archives
         uses: actions/cache@v4

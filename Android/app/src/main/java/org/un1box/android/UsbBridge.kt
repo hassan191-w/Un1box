@@ -19,6 +19,8 @@ internal class UsbBridge(private val context: Context) {
     private val runRoot get() = File(context.filesDir, "usb-run")
     private var process: java.lang.Process? = null
     @Volatile var muxSocket: String? = null; private set
+    /** Existing daemon endpoint used for the Recovery bridge handoff; never the app-service mux socket. */
+    @Volatile var qemuSocket: String? = null; private set
 
     /**
      * Null once the bridge is up; otherwise why not. The guest boots either way, without a cable if this failed.
@@ -53,6 +55,7 @@ internal class UsbBridge(private val context: Context) {
                 // Read by the engine's USB controller when the guest brings the port up.
                 Os.setenv("IT_USB_TCP", qemu.absolutePath, true)
                 muxSocket = mux.absolutePath
+                qemuSocket = qemu.absolutePath
                 return null
             }
             Thread.sleep(25)
@@ -97,6 +100,7 @@ internal class UsbBridge(private val context: Context) {
 
     fun stop() {
         muxSocket = null
+        qemuSocket = null
         process?.let { it.destroy(); if (!it.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) it.destroyForcibly() }
         process = null
     }

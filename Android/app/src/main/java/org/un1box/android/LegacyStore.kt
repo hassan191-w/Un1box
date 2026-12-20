@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -64,6 +65,22 @@ data class StoreCopy(val ipaId: Int, val version: String, val size: Long?, val m
  * called, and a copy is rechecked against the target immediately before transfer.
  * MD5 checks archive integrity, not publisher authenticity.
  */
+/** API-30-compatible bounded stream read (InputStream.readNBytes was added later). */
+private fun InputStream.readAtMost(limit: Int): ByteArray {
+    require(limit >= 0)
+    val output = ByteArrayOutputStream(minOf(limit, 64 * 1024))
+    val buffer = ByteArray(8 * 1024)
+    var remaining = limit
+    while (remaining > 0) {
+        val count = read(buffer, 0, minOf(buffer.size, remaining))
+        if (count < 0) break
+        if (count == 0) continue
+        output.write(buffer, 0, count)
+        remaining -= count
+    }
+    return output.toByteArray()
+}
+
 object LegacyStore {
     private const val BASE = "https://legacystore.app"
     private const val USER_AGENT = "Un1boxAndroid/0.1 (+https://github.com/KlugKlugTG/Un1box)"
@@ -100,30 +117,57 @@ object LegacyStore {
     }
 
     private fun open(url: String): HttpURLConnection {
-        val parsed = URL(url)
-        if (parsed.protocol != "https" || parsed.host.isNullOrEmpty() || parsed.userInfo != null) throw StoreError("The catalog supplied an invalid HTTPS address.")
-        val connection = parsed.openConnection() as HttpsURLConnection
-        connection.connectTimeout = 30_000; connection.readTimeout = 30_000
-        connection.setRequestProperty("User-Agent", USER_AGENT)
-        // HttpURLConnection never follows a redirect across protocols, so an https
-        // request cannot be downgraded; the final URL is checked again below.
-        val code = try { connection.responseCode } catch (e: java.net.UnknownHostException) {
-            // GrapheneOS's Network permission and LineageOS's per-app network access both look like no DNS.
-            throw StoreError("Could not reach Legacy Store. Check your connection, and that Un1box is allowed network access in Android's app settings.")
-        } catch (e: java.io.IOException) {
-            throw StoreError("Could not connect to Legacy Store: ${e.message}")
+        // Follow redirects ourselves. HttpURLConnection's automatic redirect handling can
+        // obscure the final URL, making a post-redirect HTTPS check unreliable on older Android.
+        var address = URL(url)
+        repeat(6) { redirectCount ->
+            if (address.protocol != "https" || address.host.isNullOrEmpty() || address.userInfo != null) {
+                throw StoreError("The catalog supplied an invalid HTTPS address.")
+            }
+            val connection = address.openConnection() as HttpsURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            connection.setRequestProperty("Accept", "application/json, application/octet-stream, image/*")
+            // Use Android's standard trust store and hostname verification on API 29+.
+            val code = try {
+                connection.connect()
+                connection.responseCode
+            } catch (e: java.net.UnknownHostException) {
+                connection.disconnect()
+                throw StoreError("Could not reach Legacy Store. Check your connection and Un1box's network permission.")
+            } catch (e: javax.net.ssl.SSLHandshakeException) {
+                connection.disconnect()
+                throw StoreError("Secure connection to Legacy Store failed. Check the device date/time and Android system certificates.")
+            } catch (e: java.io.IOException) {
+                connection.disconnect()
+                throw StoreError("Could not connect to Legacy Store: ${e.message}")
+            }
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (location.isNullOrBlank()) throw StoreError("Legacy Store returned an invalid redirect.")
+                if (redirectCount == 5) throw StoreError("Legacy Store redirected too many times.")
+                address = try { URL(address, location) } catch (_: Exception) {
+                    throw StoreError("Legacy Store returned an invalid redirect.")
+                }
+                // The next iteration rejects HTTP, non-HTTPS schemes and URLs with credentials.
+                return@repeat
+            }
+            if (code != 200) {
+                val body = try { connection.errorStream?.use { it.readAtMost(4096) }?.decodeToString() ?: "" }
+                    finally { connection.disconnect() }
+                throw StoreError(when {
+                    code == 400 && "device must be one of" in body -> "Legacy Store does not support this device yet."
+                    code == 404 -> "This archived item is no longer available."
+                    code == 503 -> "The Internet Archive is busy; try again later."
+                    else -> "Legacy Store could not answer the request (HTTP $code)."
+                }, code)
+            }
+            return connection
         }
-        if (connection.url.protocol != "https") { connection.disconnect(); throw StoreError("The catalog redirected to an insecure address.") }
-        if (code != 200) {
-            val body = connection.errorStream?.use { it.readNBytes(4096) }?.decodeToString() ?: ""
-            connection.disconnect()
-            throw StoreError(when {
-                code == 400 && "device must be one of" in body -> "Legacy Store does not support this device yet."
-                code == 503 -> "The Internet Archive is busy; try again later."
-                else -> "Legacy Store could not answer the request (HTTP $code)."
-            }, code)
-        }
-        return connection
+        throw StoreError("Legacy Store redirected too many times.")
     }
 
     private fun url(path: String, query: Map<String, String>) = BASE + path + if (query.isEmpty()) "" else "?" + query.entries.joinToString("&") {
@@ -140,7 +184,7 @@ object LegacyStore {
     private fun fetch(url: String, cached: Boolean): JSONObject {
         if (cached) responses.get(url)?.let { (time, value) -> if (System.currentTimeMillis() - time < CACHE_MS) return value }
         val connection = open(url)
-        val body = try { connection.inputStream.use { it.readNBytes(JSON_LIMIT + 1) } } finally { connection.disconnect() }
+        val body = try { connection.inputStream.use { it.readAtMost(JSON_LIMIT + 1) } } finally { connection.disconnect() }
         if (body.size > JSON_LIMIT) throw StoreError("The catalog response exceeds the size limit.")
         val value = try { JSONObject(body.decodeToString()) } catch (_: org.json.JSONException) { throw StoreError("Legacy Store sent an unreadable response.") }
         if (cached) responses.put(url, System.currentTimeMillis() to value)
@@ -380,7 +424,7 @@ object LegacyStore {
         screens.get(url)?.let { return it }
         return runCatching {
             val connection = open(url)
-            val bytes = try { connection.inputStream.use { it.readNBytes(JSON_LIMIT) } } finally { connection.disconnect() }
+            val bytes = try { connection.inputStream.use { it.readAtMost(JSON_LIMIT) } } finally { connection.disconnect() }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
             val options = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((bounds.outWidth / 400).coerceAtLeast(1)) }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)

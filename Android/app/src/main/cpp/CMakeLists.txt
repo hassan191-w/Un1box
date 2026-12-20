@@ -15,7 +15,14 @@ else()
     set(LIGHTTOUCH_ENABLE_DEBUG_QMP OFF CACHE BOOL "" FORCE)
 endif()
 add_subdirectory("${LT_PORTABLE_DIR}" "${CMAKE_BINARY_DIR}/portable")
-add_library(un1box_jni SHARED un1box_jni.cpp)
+add_library(un1box_jni SHARED
+    un1box_jni.cpp
+    recovery_bridge_jni.cpp
+    ../../../../native-services/recovery/recovery_bridge.c
+    ../../../../native-services/recovery/recovery_tcpusb.c
+)
+target_include_directories(un1box_jni PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../native-services/recovery")
+target_compile_definitions(un1box_jni PRIVATE UN1BOX_RECOVERY_IN_PROCESS=1)
 # Optimize all shared runtime/storage/SHA-256 sources and JNI glue in Debug
 # (which non-debuggable CI/release APKs also assemble via -Pdebuggable=false)
 # without replacing debug symbols/assertion flags or changing Release policy.
@@ -27,7 +34,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
     target_compile_options(un1box_jni PRIVATE "${LT_ANDROID_DEBUG_OPTIMIZATION}")
 endif()
 target_include_directories(un1box_jni PRIVATE "${LT_PORTABLE_DIR}/include")
-target_link_libraries(un1box_jni PRIVATE lighttouch_runtime android log jnigraphics)
+target_link_libraries(un1box_jni PRIVATE lighttouch_runtime android log jnigraphics EGL GLESv2)
 target_link_options(un1box_jni PRIVATE "-Wl,-z,max-page-size=16384")
 # -DLT_ANGLE_PROVIDER=ON comes from the Gradle build when it was given the ANGLE
 # provider properties, whatever the variant: the selection route exists exactly in

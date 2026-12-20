@@ -263,6 +263,14 @@ class EngineService : Service() {
             val flushCodeCacheOnApp = if (reduceAppSwitchPauses) "off" else "on"
             android.system.Os.setenv("LT_FLUSH_ON_APP", flushCodeCacheOnApp, true)
             android.system.Os.setenv("LT_FLUSH_SETTLE", flushCodeCacheOnApp, true)
+            // The iPod touch 4G is especially memory-sensitive on Android hosts. Its
+            // experimental TCG lookup fast paths retain extra translated-block metadata;
+            // keep them off for n81ap to avoid the worker being killed during first-run setup.
+            // debug-env (debug builds) remains able to override these for controlled A/B tests.
+            if (row?.getOrNull(2) == "n81ap") {
+                android.system.Os.setenv("LT_TB_LOOKUP_INLINE", "off", true)
+                android.system.Os.setenv("LT_IBTC_L2", "off", true)
+            }
             // Perf work on debug builds (create these with run-as): files/debug-vcpu-accounting logs the
             // vCPU's run/halt/BQL split every 5 s to files/logs/engine.log (LT_LOG_UNCAPPED=1 keeps it whole); files/debug-env
             // holds KEY=VALUE engine environment lines, e.g. QEMU_PERFMAP_DIR=<files>/perfmap for JIT

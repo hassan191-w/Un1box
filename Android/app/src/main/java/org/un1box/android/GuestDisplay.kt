@@ -114,14 +114,22 @@ class GuestDisplay(context: Context, private val onError: (String) -> Unit = {},
     }
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isActiveOwner() || ownedWorker() == null) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) android.util.Log.w(TAG, "touch dropped: owner=${isActiveOwner()} worker=${ownedWorker() != null}")
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                AppLog.w("Guest touch DOWN dropped: owner=${isActiveOwner()} worker=${ownedWorker() != null}")
+                android.util.Log.w(TAG, "touch dropped: owner=${isActiveOwner()} worker=${ownedWorker() != null}")
+            }
             dropLocalGesture(); suppressedContinuations++; return true
         }
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) { cancelGesture(); return true }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             val (worker, token) = ownedWorker() ?: return true
             inputGeneration = try { worker.displayInputGeneration(token) } catch (_: RemoteException) { 0L }
-            if (inputGeneration <= 0L) { android.util.Log.w(TAG, "touch dropped: no input generation"); dropLocalGesture(); suppressedContinuations++; return true }
+            if (inputGeneration <= 0L) {
+                AppLog.w("Guest touch DOWN dropped: no input generation")
+                android.util.Log.w(TAG, "touch dropped: no input generation")
+                dropLocalGesture(); suppressedContinuations++; return true
+            }
+            AppLog.i("Guest touch DOWN received: lease=${token} generation=${inputGeneration} view=${width}x${height}")
             rejectedGesture = false
         }
         if (rejectedGesture) { suppressedContinuations++; return true }
@@ -150,6 +158,9 @@ class GuestDisplay(context: Context, private val onError: (String) -> Unit = {},
             val admission = try { worker.touchDisplay(token, inputGeneration, event.eventTime * 1_000_000, ids, phases, xy, width, height, display?.rotation?.times(90) ?: 0) }
                 catch (_: RemoteException) { "Guest worker unavailable; input was cancelled" }
             forwardedBatches++
+            if (action == MotionEvent.ACTION_DOWN) {
+                AppLog.i("Guest touch DOWN native admission: ${if (admission.isEmpty()) "accepted" else admission}")
+            }
             if (DisplayInputAdmission.isCancellation(admission)) { android.util.Log.i(TAG, "gesture cancelled: $admission"); expectedCancellationBatches++; dropLocalGesture() }
             else if (admission.isNotEmpty()) { android.util.Log.w(TAG, "touch rejected: $admission"); rejectedBatches++; dropLocalGesture(); onError(admission) }
             else {

@@ -15,12 +15,16 @@ GLIB_COMMIT="41eca60845d3fc309af361f5e7f801ba339099aa"
 
 mkdir -p "$PREFIX/lib/pkgconfig" "$PREFIX/include"
 if [ -s "$PREFIX/lib/libglib-2.0.a" ] && [ -s "$PREFIX/lib/pkgconfig/glib-2.0.pc" ]; then
-  "$TOOLS/llvm-readelf" -h "$PREFIX/lib/libglib-2.0.a" | grep -q 'AArch64' || {
-    echo "::error::cached libglib-2.0.a is not Android ARM64"
-    exit 1
-  }
-  echo "Verified cached Android ARM64 GLib"
-  exit 0
+  if "$TOOLS/llvm-readelf" -h "$PREFIX/lib/libglib-2.0.a" | grep -q 'AArch64'; then
+    echo "Verified cached Android ARM64 GLib"
+    exit 0
+  fi
+  # The shared dependency cache can contain a GLib archive from an older
+  # host-side build. Never fail on that stale entry: remove only GLib's
+  # installed library metadata and rebuild it with the Android cross file.
+  echo "::warning::Discarding cached GLib archive with a non-Android-ARM64 object"
+  rm -f "$PREFIX/lib/libglib-2.0.a" "$PREFIX/lib/libglib-2.0.la" \
+        "$PREFIX/lib/pkgconfig/glib-2.0.pc"
 fi
 
 if [ ! -d "$SRC/.git" ]; then

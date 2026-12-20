@@ -541,7 +541,10 @@ void present() {
             covered.reset();
         }
         if (visible) withdrawn_generation=0;
-        if (!snapshot) gpu_presenter.detachSurface();
+        // Retain the EGL surface between frames; detach only when the Android surface is
+        // hidden, removed, or its generation has changed (not merely when no new frame arrived).
+        if (!has_window || !visible || configured_generation != phase_generation)
+            gpu_presenter.detachSurface();
         if (snapshot) {
             ANativeWindow *target_window=snapshot->get();
             int geometry_code=0, geometry_width=0, geometry_height=0, geometry_format=0;
